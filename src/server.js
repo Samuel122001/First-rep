@@ -185,7 +185,7 @@ app.post('/api/decks', writeLimiter, auth.requireEditor, (req, res, next) => {
     const id = newId();
     const info = await files.processDeck(tmp, id, kind);
     let ym = parseYearMonth(req.body);
-    const detected = files.detectMonth(info.text.slice(0, 4000), originalName);
+    const detected = files.detectMonth(originalName, info.text);
     if (!ym) ym = detected;
     if (!ym) {
       await files.removeDeckFiles(id);

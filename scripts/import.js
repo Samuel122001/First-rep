@@ -56,7 +56,7 @@ async function main() {
 
   for (const file of decks.sort()) {
     const name = path.basename(file);
-    if (exclude && name.toLowerCase().includes(exclude)) { report.skipped.push(`${name} (excluded)`); continue; }
+    if (exclude && name.toLowerCase().replace(/[_\-.\s]+/g, ' ').includes(exclude.replace(/[_\-.\s]+/g, ' '))) { report.skipped.push(`${name} (excluded)`); continue; }
     const kind = await files.sniffKind(file);
     if (!kind) { report.skipped.push(`${name} (not a valid pptx/pdf)`); continue; }
     const sha = await files.sha256File(file);
@@ -65,7 +65,7 @@ async function main() {
     const id = crypto.randomBytes(12).toString('base64url');
     try {
       const info = await files.processDeck(file, id, kind);
-      const ym = files.detectMonth(info.text.slice(0, 4000), name);
+      const ym = files.detectMonth(name, info.text);
       if (!ym) { await files.removeDeckFiles(id); report.failed.push(`${name} – no month found`); continue; }
       const label = `${MONTHS[ym.month - 1]} ${ym.year}`;
       if (dryRun) { await files.removeDeckFiles(id); report.added.push(`${label}  ←  ${name}`); continue; }
