@@ -75,8 +75,11 @@
     $('#gate-sso').hidden = me.authMode !== 'entra';
     $('#gate-dev').hidden = me.authMode !== 'dev';
     $('#gate-email').hidden = me.authMode !== 'email';
+    $('#gate-none').hidden = me.authMode !== 'none';
     $$('.gate-domains').forEach((el) => { el.textContent = me.allowedDomains.map((d) => `@${d}`).join(' / '); });
     $('#gate-guest').hidden = !me.allowGuest;
+    $('#gate-guest').textContent = me.authMode === 'none' ? 'Open the archive →' : 'Skip sign-in →';
+    $('#gate-guest').className = me.authMode === 'none' ? 'btn btn--pink btn--lg' : 'btn btn--ghost-dark';
     if (me.authMode === 'email') setTimeout(() => $('#email-addr').focus(), 50);
   }
   function showGateError(msg) { const el = $('#gate-error'); el.textContent = msg; el.hidden = false; el.className = 'gate-error'; }
@@ -157,7 +160,7 @@
     else if (guest) chip.append(h('span', { class: 'guest-tag' }, 'Guest'));
     $('#add-btn').hidden = !user || user.role === 'viewer';
     $('#logout-btn').hidden = !user;
-    $('#login-btn').hidden = !guest;
+    $('#login-btn').hidden = !guest || state.me.authMode === 'none';
     await load();
     route();
   }

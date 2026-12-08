@@ -70,16 +70,20 @@ node scripts/import.js "/path/to/All Hands.zip" --recordings recordings.csv --by
 
 ## Deploying (production)
 
-The included `Dockerfile` builds an image with LibreOffice and poppler, which are needed for previews. It runs on any container host (e.g. Azure Container Apps or Azure App Service, Render, Railway or Fly.io).
+**Step-by-step for Render's free plan: [docs/DEPLOY.md](docs/DEPLOY.md)** (blueprint in `render.yaml`).
+
+The included `Dockerfile` builds an image with LibreOffice and poppler, which are needed for previews. It runs on any container host (e.g. Render, Azure Container Apps or Azure App Service, Google Cloud Run). In production the app refuses to start without `DATABASE_URL` and a bucket, because a container's own disk is wiped on every deploy.
 
 Set environment variables (see `.env.example`):
 
 | Variable | Meaning |
 |---|---|
 | `NODE_ENV=production` | Secure cookies, HSTS, and real sign-in required |
-| `BASE_URL` | The public address, e.g. `https://allhands.digitaltolk.com` |
-| `AUTH_MODE=entra` | Sign in with Microsoft (DigitalTolk's Office 365 accounts) |
-| `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET` | From an app registration in Microsoft Entra ID. Redirect URI: `<BASE_URL>/auth/callback` |
+| `BASE_URL` | The public address, e.g. `https://allhands.digitaltolk.com`. On Render it defaults to the `onrender.com` address |
+| `AUTH_MODE` | `email` (one-time code), `entra` (Microsoft sign-in), or `none` (no sign-in yet: everyone browses read-only, needs `ALLOW_GUEST=true`) |
+| `MAIL_TRANSPORT`, `MAIL_FROM`, `GRAPH_*` | Sending the sign-in codes, see *Sign-in* below |
+| `LOGIN_CODE_SECRET` | Long random string; keys the stored code hashes |
+| `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET` | For `AUTH_MODE=entra`: from an app registration in Microsoft Entra ID. Redirect URI: `<BASE_URL>/auth/callback` |
 | `ALLOWED_EMAIL_DOMAINS` | Default `digitaltolk.com` |
 | `ADMIN_EMAILS` | Comma-separated addresses that can edit and delete everything |
 | `ALLOW_GUEST` | `true` = show "Skip sign-in". Set to `false` once sign-in is in place |

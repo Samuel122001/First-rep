@@ -217,3 +217,5 @@ mark { background: var(--pink-soft); color: inherit; border-radius: 3px; padding
 .linkbtn { background: none; border: 0; padding: 0; font: inherit; color: #F3B9CB; text-decoration: underline; cursor: pointer; }
 .linkbtn:hover { color: #fff; }
 .gate-info { color: #B8E8D2; margin: 14px 0 0; font-weight: 600; }
+
+.gate-note { margin: 18px 0 4px; }

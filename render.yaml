@@ -1,0 +1,41 @@
+# Render Blueprint – https://render.com/docs/blueprint-spec
+# Render → New → Blueprint → pick this repository. Values marked "sync: false" are
+# asked for in the Render dashboard on first deploy; they are never stored in git.
+services:
+  - type: web
+    name: dt-all-hands-archive
+    runtime: docker
+    plan: free
+    region: frankfurt            # same region as the Neon database (eu-central-1)
+    branch: All-Hands-Directory
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: "1"
+      # Sign-in: "none" until IT has set up e-mail sending, then switch to "email"
+      # and add MAIL_TRANSPORT, MAIL_FROM, GRAPH_TENANT_ID, GRAPH_CLIENT_ID, GRAPH_CLIENT_SECRET.
+      - key: AUTH_MODE
+        value: none
+      - key: ALLOW_GUEST
+        value: "true"
+      - key: LOGIN_CODE_SECRET
+        generateValue: true
+      - key: ADMIN_EMAILS
+        sync: false
+      # Neon – copy from .env.local (never commit them)
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: AWS_ENDPOINT_URL_S3
+        sync: false
+      - key: AWS_REGION
+        sync: false

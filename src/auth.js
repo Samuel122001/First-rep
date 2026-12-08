@@ -140,6 +140,7 @@ function mountAuthRoutes(app, limiter) {
     res.json({ ok: true });
   });
 
+  if (config.authMode === 'none') return; // guest access only, no sign-in routes
   if (config.authMode === 'email') { mountEmailCodeRoutes(app, limiter); return; }
 
   if (config.authMode === 'dev') {

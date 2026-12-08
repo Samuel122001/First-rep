@@ -16,7 +16,8 @@ const isProd = process.env.NODE_ENV === 'production';
 const config = {
   isProd,
   port: Number(process.env.PORT || 3000),
-  baseUrl: process.env.BASE_URL || `http://localhost:${process.env.PORT || 3000}`,
+  // Render sets RENDER_EXTERNAL_URL automatically; BASE_URL wins (e.g. for a custom domain).
+  baseUrl: (process.env.BASE_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${process.env.PORT || 3000}`).replace(/\/+$/, ''),
   trustProxy: process.env.TRUST_PROXY || (isProd ? '1' : false),
 
   dataDir: path.resolve(process.env.DATA_DIR || path.join(root, 'data')),
@@ -31,6 +32,7 @@ const config = {
   // email = one-time code sent to the work e-mail address (default).
   // entra = Microsoft Entra ID (Office 365) single sign-on.
   // dev   = e-mail-only login without any check, for local testing only.
+  // none  = no sign-in yet: everyone uses "Skip sign-in" (read-only). Needs ALLOW_GUEST=true.
   authMode: process.env.AUTH_MODE || 'email',
 
   // Sending the sign-in codes (AUTH_MODE=email):
@@ -91,22 +93,29 @@ const config = {
 };
 
 
-if (config.isProd && !config.databaseUrl) {
-  console.warn('WARNING: DATABASE_URL is not set – data is stored in a local SQLite file. Make sure DATA_DIR is on persistent storage.');
-}
-if (config.isProd && !config.s3.bucket) {
-  console.warn('WARNING: S3_BUCKET is not set – files are stored on local disk. Make sure DATA_DIR is on persistent storage.');
+// In production, data must live in a real database and bucket: a container's own disk is wiped on every
+// deploy or restart. Local storage is only accepted when DATA_DIR points at a persistent disk on purpose.
+if (config.isProd && !process.env.DATA_DIR) {
+  const missing = [!config.databaseUrl && 'DATABASE_URL', !config.s3.bucket && 'AWS_ENDPOINT_URL_S3 (or S3_BUCKET)'].filter(Boolean);
+  if (missing.length) throw new Error(`Missing ${missing.join(' and ')}. Add the Neon values as environment variables (see docs/DEPLOY.md).`);
 }
 
-if (!['email', 'entra', 'dev'].includes(config.authMode)) throw new Error(`Unknown AUTH_MODE "${config.authMode}".`);
+if (!['email', 'entra', 'dev', 'none'].includes(config.authMode)) throw new Error(`Unknown AUTH_MODE "${config.authMode}".`);
 if (config.isProd && config.authMode === 'dev') {
   throw new Error('AUTH_MODE=dev is not allowed when NODE_ENV=production. Use AUTH_MODE=email or entra.');
+}
+if (config.authMode === 'none' && !config.allowGuest) {
+  throw new Error('AUTH_MODE=none needs ALLOW_GUEST=true – otherwise nobody could open the archive.');
+}
+if (config.isProd && !/^https:\/\//.test(config.baseUrl)) {
+  console.warn(`WARNING: BASE_URL (${config.baseUrl}) is not https – secure cookies and the origin check will not work.`);
 }
 if (config.authMode === 'email') {
   const t = config.mail.transport;
   if (!['graph', 'smtp', 'console'].includes(t)) throw new Error('AUTH_MODE=email needs MAIL_TRANSPORT=graph, smtp or console.');
   if (config.isProd && t === 'console') throw new Error('MAIL_TRANSPORT=console is not allowed in production: codes would only be printed in the log.');
   if (t !== 'console' && !config.mail.from) throw new Error('Set MAIL_FROM (the address the sign-in codes are sent from).');
+  if (config.isProd && !process.env.LOGIN_CODE_SECRET) console.warn('WARNING: LOGIN_CODE_SECRET is not set – a random one is used, so codes sent just before a restart stop working.');
 }
 
 module.exports = config;

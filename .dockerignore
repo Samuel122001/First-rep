@@ -3,3 +3,7 @@ data
 .env
 .git
 *.log
+.env.local
+.env.*.local
+.neon
+.claude
