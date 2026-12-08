@@ -36,12 +36,31 @@ const config = {
   // Recordings must point at one of these hosts (or a subdomain of them).
   recordingHosts: list(process.env.RECORDING_HOSTS, ['dtolk.sharepoint.com', 'dtolk-my.sharepoint.com']),
 
+  // Production database (PostgreSQL connection string, e.g. from Neon or Supabase). Empty = local SQLite file.
+  databaseUrl: process.env.DATABASE_URL || '',
+
+  // Production file storage (any S3-compatible bucket, e.g. Cloudflare R2). Empty = local folder.
+  s3: {
+    bucket: process.env.S3_BUCKET || '',
+    endpoint: process.env.S3_ENDPOINT || '',
+    region: process.env.S3_REGION || 'auto',
+    accessKeyId: process.env.S3_ACCESS_KEY_ID || '',
+    secretAccessKey: process.env.S3_SECRET_ACCESS_KEY || '',
+    prefix: process.env.S3_PREFIX || 'decks/',
+    forcePathStyle: bool(process.env.S3_FORCE_PATH_STYLE, false),
+  },
+
   sessionHours: Number(process.env.SESSION_HOURS || 8),
   maxUploadMb: Number(process.env.MAX_UPLOAD_MB || 250),
 };
 
-config.uploadDir = path.join(config.dataDir, 'files');
-config.dbFile = path.join(config.dataDir, 'archive.db');
+
+if (config.isProd && !config.databaseUrl) {
+  console.warn('WARNING: DATABASE_URL is not set – data is stored in a local SQLite file. Make sure DATA_DIR is on persistent storage.');
+}
+if (config.isProd && !config.s3.bucket) {
+  console.warn('WARNING: S3_BUCKET is not set – files are stored on local disk. Make sure DATA_DIR is on persistent storage.');
+}
 
 if (config.isProd && config.authMode === 'dev') {
   throw new Error('AUTH_MODE=dev is not allowed when NODE_ENV=production. Configure Microsoft Entra ID.');

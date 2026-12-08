@@ -28,7 +28,7 @@ const by = opt('--by', 'import');
 const source = args[0];
 
 const config = require('../src/config');
-const { db, audit, getOrCreateEdition } = require('../src/db');
+const { db, ready, audit, getOrCreateEdition } = require('../src/db');
 const files = require('../src/files');
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -44,6 +44,7 @@ async function walk(dir) {
 }
 
 async function main() {
+  await ready;
   let tmpDir = null, dir = source;
   if (source && /\.zip$/i.test(source)) {
     tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'ah-import-'));
@@ -59,27 +60,24 @@ async function main() {
     const kind = await files.sniffKind(file);
     if (!kind) { report.skipped.push(`${name} (not a valid pptx/pdf)`); continue; }
     const sha = await files.sha256File(file);
-    if (db.prepare('SELECT 1 FROM decks WHERE sha256 = ?').get(sha)) { report.skipped.push(`${name} (already in archive)`); continue; }
+    if ((await db.get('SELECT 1 FROM decks WHERE sha256 = ?', sha))) { report.skipped.push(`${name} (already in archive)`); continue; }
 
     const id = crypto.randomBytes(12).toString('base64url');
-    const work = path.join(config.dataDir, 'incoming', `${id}.tmp`);
-    await fsp.copyFile(file, work);
     try {
-      const info = await files.processDeck(work, id, kind);
+      const info = await files.processDeck(file, id, kind);
       const ym = files.detectMonth(info.text.slice(0, 4000), name);
       if (!ym) { await files.removeDeckFiles(id); report.failed.push(`${name} – no month found`); continue; }
       const label = `${MONTHS[ym.month - 1]} ${ym.year}`;
       if (dryRun) { await files.removeDeckFiles(id); report.added.push(`${label}  ←  ${name}`); continue; }
-      const ed = getOrCreateEdition(ym.year, ym.month);
-      db.prepare(`INSERT INTO decks (id, edition_id, title, original_name, kind, size, sha256, slide_count, has_preview, has_thumb, search_text, uploaded_by)
-                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
-        .run(id, ed.id, `All Hands ${label}`, name, kind, fs.statSync(file).size, sha, info.slides, info.hasPreview ? 1 : 0, info.hasThumb ? 1 : 0, info.text, by);
-      audit(by, 'deck_import', `${id} ${name}`);
+      const ed = await getOrCreateEdition(ym.year, ym.month);
+      (await db.run(`INSERT INTO decks (id, edition_id, title, original_name, kind, size, sha256, slide_count, has_preview, has_thumb, search_text, uploaded_by)
+                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, id, ed.id, `All Hands ${label}`, name, kind, fs.statSync(file).size, sha, info.slides, info.hasPreview ? 1 : 0, info.hasThumb ? 1 : 0, info.text, by));
+      await audit(by, 'deck_import', `${id} ${name}`);
       report.added.push(`${label}  ←  ${name}${info.hasPreview ? '' : '  (no preview)'}`);
     } catch (e) {
       await files.removeDeckFiles(id);
       report.failed.push(`${name} – ${e.message}`);
-    } finally { await fsp.rm(work, { force: true }); }
+    }
   }
 
   if (recordingsCsv) {
@@ -90,13 +88,12 @@ async function main() {
       let u; try { u = new URL((url || '').trim()); } catch { /* invalid */ }
       const okHost = u && u.protocol === 'https:' && config.recordingHosts.some((h) => u.hostname === h || u.hostname.endsWith(`.${h}`));
       if (!m || !okHost) { report.failed.push(`Recording: invalid line "${line.slice(0, 80)}"`); continue; }
-      if (db.prepare('SELECT 1 FROM recordings WHERE url = ?').get(u.toString())) { report.skipped.push(`Recording ${ym} (already in archive)`); continue; }
+      if ((await db.get('SELECT 1 FROM recordings WHERE url = ?', u.toString()))) { report.skipped.push(`Recording ${ym} (already in archive)`); continue; }
       const label = `${MONTHS[+m[2] - 1]} ${m[1]}`;
       if (!dryRun) {
-        const ed = getOrCreateEdition(+m[1], +m[2]);
+        const ed = await getOrCreateEdition(+m[1], +m[2]);
         const title = rest.join(',').trim() || `Recording – All Hands ${label}`;
-        db.prepare('INSERT INTO recordings (id, edition_id, title, url, added_by) VALUES (?,?,?,?,?)')
-          .run(crypto.randomBytes(12).toString('base64url'), ed.id, title, u.toString(), by);
+        (await db.run('INSERT INTO recordings (id, edition_id, title, url, added_by) VALUES (?,?,?,?,?)', crypto.randomBytes(12).toString('base64url'), ed.id, title, u.toString(), by));
       }
       report.added.push(`${label}  ←  recording`);
     }
@@ -107,6 +104,7 @@ async function main() {
   report.added.forEach((x) => console.log(`  ✓ ${x}`));
   if (report.skipped.length) { console.log(`\nSkipped (${report.skipped.length}):`); report.skipped.forEach((x) => console.log(`  – ${x}`)); }
   if (report.failed.length) { console.log(`\nCould not import (${report.failed.length}):`); report.failed.forEach((x) => console.log(`  ✗ ${x}`)); }
+  await db.close();
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

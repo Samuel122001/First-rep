@@ -9,7 +9,8 @@ const { rateLimit } = require('express-rate-limit');
 const multer = require('multer');
 
 const config = require('./config');
-const { db, audit, getOrCreateEdition } = require('./db');
+const { db, ready, audit, getOrCreateEdition } = require('./db');
+const storage = require('./storage');
 const auth = require('./auth');
 const files = require('./files');
 
@@ -121,11 +122,11 @@ app.get('/api/me', (req, res) => {
   });
 });
 
-app.get('/api/editions', auth.requireViewer, (req, res) => {
-  const editions = db.prepare('SELECT id, year, month, note FROM editions ORDER BY year DESC, month DESC').all();
-  const decks = db.prepare(`SELECT id, edition_id, title, original_name, kind, size, slide_count, has_preview, has_thumb, uploaded_by, created_at
-                            FROM decks ORDER BY created_at`).all();
-  const recs = db.prepare('SELECT id, edition_id, title, url, added_by, created_at FROM recordings ORDER BY created_at').all();
+app.get('/api/editions', auth.requireViewer, async (req, res) => {
+  const editions = (await db.all('SELECT id, year, month, note FROM editions ORDER BY year DESC, month DESC'));
+  const decks = (await db.all(`SELECT id, edition_id, title, original_name, kind, size, slide_count, has_preview, has_thumb, uploaded_by, created_at
+                            FROM decks ORDER BY created_at`));
+  const recs = (await db.all('SELECT id, edition_id, title, url, added_by, created_at FROM recordings ORDER BY created_at'));
   const byId = new Map(editions.map((e) => [e.id, { ...e, label: `${MONTH_NAMES[e.month - 1]} ${e.year}`, decks: [], recordings: [] }]));
   for (const d of decks) {
     const e = byId.get(d.edition_id);
@@ -139,13 +140,13 @@ app.get('/api/editions', auth.requireViewer, (req, res) => {
 });
 
 // Full-text search inside the slides.
-app.get('/api/search', auth.requireViewer, (req, res) => {
+app.get('/api/search', auth.requireViewer, async (req, res) => {
   const q = cleanText(req.query.q, 80).toLowerCase();
   if (q.length < 2) return res.json({ hits: [] });
   const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-  const rows = db.prepare(`SELECT d.id, d.title, d.search_text, e.year, e.month FROM decks d JOIN editions e ON e.id = d.edition_id
+  const rows = (await db.all(`SELECT d.id, d.title, d.search_text, e.year, e.month FROM decks d JOIN editions e ON e.id = d.edition_id
                            WHERE lower(d.search_text) LIKE ? ESCAPE '\\' OR lower(d.title) LIKE ? ESCAPE '\\'
-                           ORDER BY e.year DESC, e.month DESC LIMIT 30`).all(like, like);
+                           ORDER BY e.year DESC, e.month DESC LIMIT 30`, like, like));
   res.json({
     hits: rows.map((r) => {
       const t = r.search_text, i = t.toLowerCase().indexOf(q);
@@ -155,13 +156,15 @@ app.get('/api/search', auth.requireViewer, (req, res) => {
   });
 });
 
+const INCOMING = path.join(require('node:os').tmpdir(), 'ah-incoming');
+fs.mkdirSync(INCOMING, { recursive: true, mode: 0o700 });
 // Uploads go to a private temp folder first and are only kept after validation.
 const upload = multer({
-  dest: path.join(config.dataDir, 'incoming'),
+  dest: INCOMING,
   limits: { fileSize: config.maxUploadMb * 1024 * 1024, files: 1, fields: 10, fieldSize: 2000 },
   fileFilter: (_req, file, cb) => cb(null, /\.(pdf|pptx)$/i.test(file.originalname)),
 });
-fs.mkdirSync(path.join(config.dataDir, 'incoming'), { recursive: true, mode: 0o700 });
+
 
 app.post('/api/decks', writeLimiter, auth.requireEditor, (req, res, next) => {
   upload.single('file')(req, res, (err) => {
@@ -175,7 +178,7 @@ app.post('/api/decks', writeLimiter, auth.requireEditor, (req, res, next) => {
     const kind = await files.sniffKind(tmp);
     if (!kind) return res.status(400).json({ error: 'The file is not a valid PDF or PowerPoint (.pptx) file.' });
     const sha = await files.sha256File(tmp);
-    const dup = db.prepare('SELECT d.title, e.year, e.month FROM decks d JOIN editions e ON e.id = d.edition_id WHERE sha256 = ?').get(sha);
+    const dup = (await db.get('SELECT d.title, e.year, e.month FROM decks d JOIN editions e ON e.id = d.edition_id WHERE sha256 = ?', sha));
     if (dup) return res.status(409).json({ error: `This presentation is already in the archive (${MONTH_NAMES[dup.month - 1]} ${dup.year}).` });
 
     const originalName = cleanText(Buffer.from(req.file.originalname, 'latin1').toString('utf8'), 180);
@@ -188,12 +191,11 @@ app.post('/api/decks', writeLimiter, auth.requireEditor, (req, res, next) => {
       await files.removeDeckFiles(id);
       return res.status(422).json({ error: 'Could not tell which month this presentation is from. Please choose the month.', needMonth: true });
     }
-    const edition = getOrCreateEdition(ym.year, ym.month);
+    const edition = await getOrCreateEdition(ym.year, ym.month);
     const title = cleanText(req.body.title, 140) || `All Hands ${MONTH_NAMES[ym.month - 1]} ${ym.year}`;
-    db.prepare(`INSERT INTO decks (id, edition_id, title, original_name, kind, size, sha256, slide_count, has_preview, has_thumb, search_text, uploaded_by)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
-      .run(id, edition.id, title, originalName, kind, req.file.size, sha, info.slides, info.hasPreview ? 1 : 0, info.hasThumb ? 1 : 0, info.text, req.user.email);
-    audit(req.user.email, 'deck_add', `${id} ${ym.year}-${ym.month}`, req.ip);
+    (await db.run(`INSERT INTO decks (id, edition_id, title, original_name, kind, size, sha256, slide_count, has_preview, has_thumb, search_text, uploaded_by)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, id, edition.id, title, originalName, kind, req.file.size, sha, info.slides, info.hasPreview ? 1 : 0, info.hasThumb ? 1 : 0, info.text, req.user.email));
+    await audit(req.user.email, 'deck_add', `${id} ${ym.year}-${ym.month}`, req.ip);
     res.status(201).json({ ok: true, id, year: ym.year, month: ym.month, detected: !parseYearMonth(req.body) });
   } catch (e) {
     console.error('Upload failed:', e);
@@ -203,53 +205,53 @@ app.post('/api/decks', writeLimiter, auth.requireEditor, (req, res, next) => {
   }
 });
 
-app.patch('/api/decks/:id', writeLimiter, auth.requireEditor, (req, res) => {
-  const deck = db.prepare('SELECT * FROM decks WHERE id = ?').get(String(req.params.id));
+app.patch('/api/decks/:id', writeLimiter, auth.requireEditor, async (req, res) => {
+  const deck = (await db.get('SELECT * FROM decks WHERE id = ?', String(req.params.id)));
   if (!deck) return res.status(404).json({ error: 'Not found.' });
   if (!canModify(req.user, deck.uploaded_by)) return res.status(403).json({ error: 'Only the uploader or an admin can change this.' });
   const ym = parseYearMonth(req.body);
   const title = cleanText(req.body.title, 140);
-  const editionId = ym ? getOrCreateEdition(ym.year, ym.month).id : deck.edition_id;
-  db.prepare('UPDATE decks SET title = ?, edition_id = ? WHERE id = ?').run(title || deck.title, editionId, deck.id);
-  audit(req.user.email, 'deck_edit', deck.id, req.ip);
+  const editionId = ym ? (await getOrCreateEdition(ym.year, ym.month)).id : deck.edition_id;
+  (await db.run('UPDATE decks SET title = ?, edition_id = ? WHERE id = ?', title || deck.title, editionId, deck.id));
+  await audit(req.user.email, 'deck_edit', deck.id, req.ip);
   res.json({ ok: true });
 });
 
 app.delete('/api/decks/:id', writeLimiter, auth.requireEditor, async (req, res) => {
-  const deck = db.prepare('SELECT * FROM decks WHERE id = ?').get(String(req.params.id));
+  const deck = (await db.get('SELECT * FROM decks WHERE id = ?', String(req.params.id)));
   if (!deck) return res.status(404).json({ error: 'Not found.' });
   if (!canModify(req.user, deck.uploaded_by)) return res.status(403).json({ error: 'Only the uploader or an admin can delete this.' });
-  db.prepare('DELETE FROM decks WHERE id = ?').run(deck.id);
+  (await db.run('DELETE FROM decks WHERE id = ?', deck.id));
   await files.removeDeckFiles(deck.id);
-  audit(req.user.email, 'deck_delete', `${deck.id} ${deck.title}`, req.ip);
+  await audit(req.user.email, 'deck_delete', `${deck.id} ${deck.title}`, req.ip);
   res.json({ ok: true });
 });
 
-app.post('/api/recordings', writeLimiter, auth.requireEditor, (req, res) => {
+app.post('/api/recordings', writeLimiter, auth.requireEditor, async (req, res) => {
   const ym = parseYearMonth(req.body || {});
   if (!ym) return res.status(400).json({ error: 'Choose a year and month.' });
   const url = validRecordingUrl(req.body.url);
   if (!url) return res.status(400).json({ error: `The link must be an https link to ${config.recordingHosts.join(' / ')}.` });
-  if (db.prepare('SELECT 1 FROM recordings WHERE url = ?').get(url)) return res.status(409).json({ error: 'This link is already in the archive.' });
-  const edition = getOrCreateEdition(ym.year, ym.month);
+  if ((await db.get('SELECT 1 FROM recordings WHERE url = ?', url))) return res.status(409).json({ error: 'This link is already in the archive.' });
+  const edition = await getOrCreateEdition(ym.year, ym.month);
   const id = newId();
   const title = cleanText(req.body.title, 140) || `Recording – All Hands ${MONTH_NAMES[ym.month - 1]} ${ym.year}`;
-  db.prepare('INSERT INTO recordings (id, edition_id, title, url, added_by) VALUES (?,?,?,?,?)').run(id, edition.id, title, url, req.user.email);
-  audit(req.user.email, 'recording_add', `${id} ${ym.year}-${ym.month}`, req.ip);
+  (await db.run('INSERT INTO recordings (id, edition_id, title, url, added_by) VALUES (?,?,?,?,?)', id, edition.id, title, url, req.user.email));
+  await audit(req.user.email, 'recording_add', `${id} ${ym.year}-${ym.month}`, req.ip);
   res.status(201).json({ ok: true, id });
 });
 
-app.delete('/api/recordings/:id', writeLimiter, auth.requireEditor, (req, res) => {
-  const rec = db.prepare('SELECT * FROM recordings WHERE id = ?').get(String(req.params.id));
+app.delete('/api/recordings/:id', writeLimiter, auth.requireEditor, async (req, res) => {
+  const rec = (await db.get('SELECT * FROM recordings WHERE id = ?', String(req.params.id)));
   if (!rec) return res.status(404).json({ error: 'Not found.' });
   if (!canModify(req.user, rec.added_by)) return res.status(403).json({ error: 'Only the person who added it or an admin can delete this.' });
-  db.prepare('DELETE FROM recordings WHERE id = ?').run(rec.id);
-  audit(req.user.email, 'recording_delete', `${rec.id} ${rec.title}`, req.ip);
+  (await db.run('DELETE FROM recordings WHERE id = ?', rec.id));
+  await audit(req.user.email, 'recording_delete', `${rec.id} ${rec.title}`, req.ip);
   res.json({ ok: true });
 });
 
-app.get('/api/audit', auth.requireAdmin, (_req, res) => {
-  res.json({ entries: db.prepare('SELECT * FROM audit_log ORDER BY id DESC LIMIT 300').all() });
+app.get('/api/audit', auth.requireAdmin, async (_req, res) => {
+  res.json({ entries: (await db.all('SELECT * FROM audit_log ORDER BY id DESC LIMIT 300')) });
 });
 
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Unknown address.' }));
@@ -258,19 +260,20 @@ app.use('/api', (_req, res) => res.status(404).json({ error: 'Unknown address.' 
 // Files – never served statically; every request is checked.
 // ---------------------------------------------------------------------------
 function sendDeckFile(variant) {
-  return (req, res) => {
+  return async (req, res) => {
     const id = String(req.params.id);
     if (!/^[A-Za-z0-9_-]{16}$/.test(id)) return res.status(404).end();
-    const deck = db.prepare('SELECT d.*, e.year, e.month FROM decks d JOIN editions e ON e.id = d.edition_id WHERE d.id = ?').get(id);
+    const deck = (await db.get('SELECT d.*, e.year, e.month FROM decks d JOIN editions e ON e.id = d.edition_id WHERE d.id = ?', id));
     if (!deck) return res.status(404).end();
-    const p = files.paths(id);
+    const k = files.keys(id);
     const safeName = (ext) => `DigitalTolk All Hands ${deck.year}-${String(deck.month).padStart(2, '0')} – ${deck.title}`.replace(/[^\p{L}\p{N} ._–-]/gu, '').slice(0, 150) + ext;
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     if (variant === 'thumb') {
       if (!deck.has_thumb) return res.status(404).end();
       res.setHeader('Cache-Control', 'private, max-age=3600');
-      return res.type('image/jpeg').sendFile(p.thumb);
+      res.type('image/jpeg');
+      return storage.send(k.thumb, res);
     }
     if (variant === 'view') {
       if (!deck.has_preview) return res.status(404).end();
@@ -278,13 +281,14 @@ function sendDeckFile(variant) {
       res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
       res.setHeader('X-Frame-Options', 'SAMEORIGIN');
       res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(safeName('.pdf'))}`);
-      return res.type('application/pdf').sendFile(p.pdf);
+      res.type('application/pdf');
+      return storage.send(k.pdf, res);
     }
-    audit(req.user?.email || 'guest', 'deck_download', id, req.ip);
+    await audit(req.user?.email || 'guest', 'deck_download', id, req.ip);
     const ext = deck.kind === 'pptx' ? '.pptx' : '.pdf';
     res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName(ext))}`);
     res.type(deck.kind === 'pptx' ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation' : 'application/pdf');
-    return res.sendFile(p.original);
+    return storage.send(k.original, res);
   };
 }
 app.get('/files/:id/thumb', fileLimiter, auth.requireViewer, sendDeckFile('thumb'));
@@ -304,9 +308,9 @@ app.use((err, _req, res, _next) => {
 });
 
 if (require.main === module) {
-  app.listen(config.port, () => {
-    console.log(`All Hands Archive running at ${config.baseUrl} (sign-in: ${config.authMode}, guest access: ${config.allowGuest ? 'on' : 'off'})`);
-  });
+  ready.then(() => app.listen(config.port, () => {
+    console.log(`All Hands Archive running at ${config.baseUrl} (sign-in: ${config.authMode}, guest access: ${config.allowGuest ? 'on' : 'off'}, database: ${db.dialect}, files: ${storage.kind})`);
+  })).catch((e) => { console.error('Could not connect to the database:', e.message); process.exit(1); });
 }
 
 module.exports = app;

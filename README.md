@@ -39,7 +39,33 @@ node scripts/import.js "/path/to/All Hands.zip" --dry-run
 
 Keep that CSV out of git: this repository should not contain internal links.
 
+## Database and file storage
+
+The app keeps two kinds of data, and each can live locally or in a free cloud service:
+
+| Data | Local (development) | Production (free) |
+|---|---|---|
+| Metadata: months, decks, recording links, users, sessions, audit log | SQLite file in `DATA_DIR` | **PostgreSQL** via `DATABASE_URL` – e.g. [Neon](https://neon.tech) free plan |
+| Files: original decks, PDF previews, thumbnails | Folder in `DATA_DIR/files` | **S3-compatible bucket** via `S3_*` – e.g. [Cloudflare R2](https://developers.cloudflare.com/r2/) free tier |
+
+The tables are created automatically on first start. With both set, the app server itself keeps no data, so it can be restarted, redeployed or moved without losing anything.
+
+**Recommended free setup** (check each provider's current free limits; at the time of writing they are well above what this archive needs):
+
+1. **Neon** (PostgreSQL): create a project in an EU region (e.g. Frankfurt), create a database `allhands`, and copy the connection string (it ends with `?sslmode=require`) into `DATABASE_URL`. Neon's free plan scales to zero when idle and wakes on the next request. Supabase also works, but free projects are paused after a week without activity.
+2. **Cloudflare R2** (files): create a bucket (EU jurisdiction), keep it **private** (no public access, no custom domain), and create an R2 API token with *Object Read & Write* for that bucket only. Set `S3_BUCKET`, `S3_ENDPOINT` (`https://<account-id>.eu.r2.cloudflarestorage.com` for EU buckets), `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Files are only ever streamed through the app after the permission check, never linked to directly.
+
+Then load the archive:
+
+```bash
+node scripts/import.js "/path/to/All Hands.zip" --recordings recordings.csv --by you@digitaltolk.com
+```
+
+Run it with the same `DATABASE_URL` and `S3_*` variables as the server. The import can safely be run again: anything already in the archive is skipped.
+
 ## Deploying (production)
+
+The included `Dockerfile` builds an image with LibreOffice and poppler, which are needed for previews. It runs on any container host (e.g. Azure Container Apps or Azure App Service, Render, Railway or Fly.io).
 
 Set environment variables (see `.env.example`):
 
@@ -53,7 +79,9 @@ Set environment variables (see `.env.example`):
 | `ADMIN_EMAILS` | Comma-separated addresses that can edit and delete everything |
 | `ALLOW_GUEST` | `true` = show "Skip sign-in". Set to `false` once sign-in is in place |
 | `RECORDING_HOSTS` | Allowed link hosts. Default `dtolk.sharepoint.com,dtolk-my.sharepoint.com` |
-| `DATA_DIR` | Where the database and files are stored. Put it on a disk that is backed up |
+| `DATABASE_URL` | PostgreSQL connection string (see above) |
+| `S3_BUCKET`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Private file bucket (see above) |
+| `DATA_DIR` | Only used without `DATABASE_URL` / `S3_BUCKET`. Must then be on a disk that is backed up |
 
 Run it behind an HTTPS proxy (e.g. Azure App Service, nginx or Caddy).
 

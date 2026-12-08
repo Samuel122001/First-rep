@@ -18,11 +18,14 @@
   },
   "homepage": "https://github.com/Samuel122001/First-rep#readme",
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1186.0",
+    "@aws-sdk/lib-storage": "^3.1186.0",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.5",
     "helmet": "^8.3.0",
     "multer": "^2.5.0",
-    "openid-client": "^5.7.1"
+    "openid-client": "^5.7.1",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@fontsource/figtree": "^5.3.1",

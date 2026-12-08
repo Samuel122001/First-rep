@@ -28,32 +28,31 @@ function readCookie(req, name) {
   return null;
 }
 
-function createSession(res, email /* null = guest */) {
+async function createSession(res, email /* null = guest */) {
   const sid = token();
   const now = Date.now();
   const ttl = config.sessionHours * 3600 * 1000;
-  db.prepare('INSERT INTO sessions (id_hash, email, csrf, expires_at, created_at) VALUES (?,?,?,?,?)')
-    .run(sha256(sid), email, token(), now + ttl, now);
+  (await db.run('INSERT INTO sessions (id_hash, email, csrf, expires_at, created_at) VALUES (?,?,?,?,?)', sha256(sid), email, token(), now + ttl, now));
   res.cookie(COOKIE, sid, cookieOptions(ttl));
 }
 
-function destroySession(req, res) {
+async function destroySession(req, res) {
   const sid = readCookie(req, COOKIE);
-  if (sid) db.prepare('DELETE FROM sessions WHERE id_hash = ?').run(sha256(sid));
+  if (sid) (await db.run('DELETE FROM sessions WHERE id_hash = ?', sha256(sid)));
   res.clearCookie(COOKIE, { path: '/' });
 }
 
 // Attach req.session / req.user on every request.
-function loadSession(req, _res, next) {
+async function loadSession(req, _res, next) {
   req.session = null;
   req.user = null;
   const sid = readCookie(req, COOKIE);
   if (sid && sid.length < 100) {
-    const s = db.prepare('SELECT * FROM sessions WHERE id_hash = ?').get(sha256(sid));
+    const s = (await db.get('SELECT * FROM sessions WHERE id_hash = ?', sha256(sid)));
     if (s && s.expires_at > Date.now()) {
       req.session = s;
       if (s.email) {
-        req.user = db.prepare('SELECT email, name, role FROM users WHERE email = ?').get(s.email) || null;
+        req.user = (await db.get('SELECT email, name, role FROM users WHERE email = ?', s.email)) || null;
         if (!req.user) req.session = null; // user removed
       } else if (!config.allowGuest) {
         req.session = null; // guest sessions die when guest access is turned off
@@ -63,13 +62,12 @@ function loadSession(req, _res, next) {
   next();
 }
 
-function upsertUser(email, name) {
+async function upsertUser(email, name) {
   email = email.toLowerCase();
   const role = config.admins.includes(email) ? 'admin' : 'editor';
-  db.prepare(`INSERT INTO users (email, name, role, last_login) VALUES (?,?,?,datetime('now'))
+  (await db.run(`INSERT INTO users (email, name, role, last_login) VALUES (?,?,?,?)
               ON CONFLICT(email) DO UPDATE SET name = excluded.name, last_login = excluded.last_login,
-              role = CASE WHEN users.role = 'admin' OR excluded.role = 'admin' THEN 'admin' ELSE users.role END`)
-    .run(email, name || '', role);
+              role = CASE WHEN users.role = 'admin' OR excluded.role = 'admin' THEN 'admin' ELSE users.role END`, email, name || '', role, new Date().toISOString().slice(0, 19).replace('T', ' ')));
 }
 
 // --- guards ---------------------------------------------------------------
@@ -107,7 +105,7 @@ function csrf(req, res, next) {
   next();
 }
 
-setInterval(() => db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now()), 3600 * 1000).unref();
+setInterval(() => db.run('DELETE FROM sessions WHERE expires_at < ?', Date.now()).catch(() => {}), 3600 * 1000).unref();
 
 // --- Microsoft Entra ID (OpenID Connect, authorization code + PKCE) ----------
 let entraClient = null;
@@ -129,28 +127,28 @@ async function getEntraClient() {
 function mountAuthRoutes(app, limiter) {
   const { generators } = require('openid-client');
 
-  app.post('/auth/guest', limiter, (req, res) => {
+  app.post('/auth/guest', limiter, async (req, res) => {
     if (!config.allowGuest) return res.status(403).json({ error: 'Guest access is turned off.' });
-    createSession(res, null);
-    audit('guest', 'guest_session', '', req.ip);
+    await createSession(res, null);
+    await audit('guest', 'guest_session', '', req.ip);
     res.json({ ok: true });
   });
 
-  app.post('/auth/logout', (req, res) => {
+  app.post('/auth/logout', async (req, res) => {
     if (req.user) audit(req.user.email, 'logout', '', req.ip);
-    destroySession(req, res);
+    await destroySession(req, res);
     res.json({ ok: true });
   });
 
   if (config.authMode === 'dev') {
     // Local testing only – refused in production by config.js.
-    app.post('/auth/dev-login', limiter, (req, res) => {
+    app.post('/auth/dev-login', limiter, async (req, res) => {
       const email = String(req.body?.email || '').trim().toLowerCase();
       if (!emailAllowed(email)) return res.status(403).json({ error: `Only ${config.allowedDomains.map((d) => '@' + d).join(' / ')} addresses can sign in.` });
-      upsertUser(email, email.split('@')[0]);
-      destroySession(req, res);
-      createSession(res, email);
-      audit(email, 'login_dev', '', req.ip);
+      await upsertUser(email, email.split('@')[0]);
+      await destroySession(req, res);
+      await createSession(res, email);
+      await audit(email, 'login_dev', '', req.ip);
       res.json({ ok: true });
     });
     return;
@@ -185,13 +183,13 @@ function mountAuthRoutes(app, limiter) {
       if (claims.tid !== config.entra.tenantId) throw new Error('wrong tenant');
       const email = String(claims.email || claims.preferred_username || '').toLowerCase();
       if (!emailAllowed(email)) {
-        audit(email || 'unknown', 'login_denied_domain', '', req.ip);
+        await audit(email || 'unknown', 'login_denied_domain', '', req.ip);
         return res.redirect('/?error=domain');
       }
-      upsertUser(email, claims.name);
-      destroySession(req, res);
-      createSession(res, email);
-      audit(email, 'login', '', req.ip);
+      await upsertUser(email, claims.name);
+      await destroySession(req, res);
+      await createSession(res, email);
+      await audit(email, 'login', '', req.ip);
       res.redirect('/');
     } catch (e) {
       console.error('Login failed:', e.message);

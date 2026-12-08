@@ -9,7 +9,6 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
-const config = require('./config');
 
 const run = (cmd, args, timeout = 180000) => new Promise((resolve, reject) => {
   execFile(cmd, args, { timeout, maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
@@ -36,47 +35,54 @@ async function sha256File(file) {
   return h.digest('hex');
 }
 
-const paths = (id) => ({
-  original: path.join(config.uploadDir, `${id}.bin`),
-  pdf: path.join(config.uploadDir, `${id}.pdf`),
-  thumb: path.join(config.uploadDir, `${id}.jpg`),
-});
+const storage = require('./storage');
 
-async function toPdf(src, kind, dest) {
+// Storage keys for the three files kept per deck.
+const keys = (id) => ({ original: `${id}.bin`, pdf: `${id}.pdf`, thumb: `${id}.jpg` });
+
+async function toPdf(src, kind, dest, workDir) {
   if (kind === 'pdf') { await fsp.copyFile(src, dest); return true; }
-  const out = await fsp.mkdtemp(path.join(os.tmpdir(), 'ah-conv-'));
   try {
-    const input = path.join(out, 'deck.pptx');
+    const input = path.join(workDir, 'deck.pptx');
     await fsp.copyFile(src, input);
-    await run('soffice', ['--headless', '--norestore', `-env:UserInstallation=file://${out}/profile`,
-      '--convert-to', 'pdf', '--outdir', out, input], 300000);
-    await fsp.copyFile(path.join(out, 'deck.pdf'), dest);
+    await run('soffice', ['--headless', '--norestore', `-env:UserInstallation=file://${workDir}/profile`,
+      '--convert-to', 'pdf', '--outdir', workDir, input], 300000);
+    await fsp.copyFile(path.join(workDir, 'deck.pdf'), dest);
     return true;
   } catch (e) {
     console.warn('PDF conversion failed:', e.message);
     return false;
-  } finally { await fsp.rm(out, { recursive: true, force: true }); }
+  }
 }
 
-async function processDeck(tmpFile, id, kind) {
-  const p = paths(id);
-  await fsp.rename(tmpFile, p.original).catch(async () => { await fsp.copyFile(tmpFile, p.original); await fsp.rm(tmpFile, { force: true }); });
-  const hasPreview = await toPdf(p.original, kind, p.pdf);
-  let text = '', slides = null, hasThumb = false;
-  if (hasPreview) {
-    text = await run('pdftotext', ['-layout', '-enc', 'UTF-8', p.pdf, '-'], 60000).catch(() => '');
-    const info = await run('pdfinfo', [p.pdf], 30000).catch(() => '');
-    const m = /^Pages:\s+(\d+)/m.exec(info);
-    slides = m ? Number(m[1]) : null;
-    const base = p.thumb.replace(/\.jpg$/, '');
-    hasThumb = await run('pdftoppm', ['-jpeg', '-jpegopt', 'quality=82', '-f', '1', '-l', '1', '-scale-to', '720', '-singlefile', p.pdf, base], 60000)
-      .then(() => true).catch(() => false);
-  }
-  return { text: text.replace(/\s+/g, ' ').trim().slice(0, 200000), slides, hasPreview, hasThumb };
+/** Converts, thumbnails and indexes an uploaded deck, then stores the files. The source file is left in place. */
+async function processDeck(srcFile, id, kind) {
+  const work = await fsp.mkdtemp(path.join(os.tmpdir(), 'ah-deck-'));
+  try {
+    const pdf = path.join(work, 'preview.pdf');
+    const hasPreview = await toPdf(srcFile, kind, pdf, work);
+    let text = '', slides = null, hasThumb = false;
+    if (hasPreview) {
+      text = await run('pdftotext', ['-layout', '-enc', 'UTF-8', pdf, '-'], 60000).catch(() => '');
+      const info = await run('pdfinfo', [pdf], 30000).catch(() => '');
+      const m = /^Pages:\s+(\d+)/m.exec(info);
+      slides = m ? Number(m[1]) : null;
+      hasThumb = await run('pdftoppm', ['-jpeg', '-jpegopt', 'quality=82', '-f', '1', '-l', '1', '-scale-to', '720', '-singlefile', pdf, path.join(work, 'thumb')], 60000)
+        .then(() => true).catch(() => false);
+    }
+    const k = keys(id);
+    await storage.put(k.original, srcFile, kind === 'pptx' ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation' : 'application/pdf');
+    if (hasPreview) await storage.put(k.pdf, pdf, 'application/pdf');
+    if (hasThumb) await storage.put(k.thumb, path.join(work, 'thumb.jpg'), 'image/jpeg');
+    return { text: text.replace(/\s+/g, ' ').trim().slice(0, 200000), slides, hasPreview, hasThumb };
+  } catch (e) {
+    await removeDeckFiles(id).catch(() => {});
+    throw e;
+  } finally { await fsp.rm(work, { recursive: true, force: true }); }
 }
 
 async function removeDeckFiles(id) {
-  for (const f of Object.values(paths(id))) await fsp.rm(f, { force: true });
+  for (const k of Object.values(keys(id))) await storage.remove(k).catch(() => {});
 }
 
 // --- Month detection --------------------------------------------------------
@@ -110,4 +116,4 @@ function detectMonth(...texts) {
   return null;
 }
 
-module.exports = { sniffKind, sha256File, processDeck, removeDeckFiles, paths, detectMonth };
+module.exports = { sniffKind, sha256File, processDeck, removeDeckFiles, keys, detectMonth };
