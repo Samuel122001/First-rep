@@ -23,7 +23,7 @@ npm install
 npm start
 ```
 
-Then open http://localhost:3000. In test mode (`AUTH_MODE=dev`) you sign in with just an `@digitaltolk.com` address. **Test mode refuses to start in production.**
+Then open http://localhost:3000. Sign in with an `@digitaltolk.com` address: locally the sign-in code is printed in the terminal instead of e-mailed (`MAIL_TRANSPORT=console`).
 
 ## Bulk import old decks
 
@@ -90,9 +90,21 @@ Set environment variables (see `.env.example`):
 
 Run it behind an HTTPS proxy (e.g. Azure App Service, nginx or Caddy).
 
+## Sign-in
+
+**Now: one-time code by e-mail** (`AUTH_MODE=email`). Users type their `@digitaltolk.com` address and get a 6-digit code by e-mail. The code is valid for 10 minutes, works once, and is burnt after 5 wrong tries. At most 5 codes are sent per address per hour, at least 30 seconds apart. Only a keyed hash of the code is stored.
+
+The codes are sent from the address in `MAIL_FROM`:
+
+- **`MAIL_TRANSPORT=graph` (recommended)**: sends through Microsoft 365 with Microsoft Graph. A Microsoft 365 admin creates an app registration in Microsoft Entra ID with the **application** permission `Mail.Send` (admin consent) and a client secret, then limits it to the sending mailbox only (an Exchange *application access policy* or *RBAC for Applications*), so it cannot send as anyone else. Set `GRAPH_TENANT_ID`, `GRAPH_CLIENT_ID`, `GRAPH_CLIENT_SECRET` and `MAIL_FROM`. Codes are not saved in the mailbox's Sent Items.
+- **`MAIL_TRANSPORT=smtp`**: any SMTP server (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`).
+- **`MAIL_TRANSPORT=console`** (default outside production): the code is printed in the server log, for local testing.
+
+**Later: Microsoft single sign-on** (`AUTH_MODE=entra`), see the table below.
+
 ## Security
 
-- **Sign-in**: Microsoft Entra ID (OpenID Connect with PKCE). The account must belong to the right tenant **and** have an email address on an allowed domain.
+- **Sign-in**: one-time code by e-mail to an address on an allowed domain (see *Sign-in*), later Microsoft Entra ID (OpenID Connect with PKCE, right tenant **and** allowed domain).
 - **Sessions**: random, HttpOnly, SameSite cookies (`__Host-` prefix in production). Only a hash of the session is stored. Sessions expire after 8 hours.
 - **CSRF protection**: every change requires a session-bound token and the right `Origin`.
 - **Permissions**: guests can only read. Signed-in users can add material, but only edit or delete their own. Admins can change everything.

@@ -28,8 +28,32 @@ const config = {
   // "Skip login" button. Turn OFF once real login is in place.
   allowGuest: bool(process.env.ALLOW_GUEST, true),
 
-  // entra = Microsoft Entra ID (Office 365) single sign-on. dev = e-mail-only login for local testing.
-  authMode: process.env.AUTH_MODE || (isProd ? 'entra' : 'dev'),
+  // email = one-time code sent to the work e-mail address (default).
+  // entra = Microsoft Entra ID (Office 365) single sign-on.
+  // dev   = e-mail-only login without any check, for local testing only.
+  authMode: process.env.AUTH_MODE || 'email',
+
+  // Sending the sign-in codes (AUTH_MODE=email):
+  //   graph   = Microsoft Graph, sends from MAIL_FROM's Microsoft 365 mailbox (recommended)
+  //   smtp    = any SMTP server (e.g. smtp.office365.com)
+  //   console = print the code in the server log (local testing only)
+  mail: {
+    transport: process.env.MAIL_TRANSPORT || (isProd ? '' : 'console'),
+    from: process.env.MAIL_FROM || '',
+    fromName: process.env.MAIL_FROM_NAME || 'DigitalTolk All Hands Archive',
+    graph: {
+      tenantId: process.env.GRAPH_TENANT_ID || process.env.ENTRA_TENANT_ID || '',
+      clientId: process.env.GRAPH_CLIENT_ID || '',
+      clientSecret: process.env.GRAPH_CLIENT_SECRET || '',
+    },
+    smtp: {
+      host: process.env.SMTP_HOST || '',
+      port: Number(process.env.SMTP_PORT || 587),
+      user: process.env.SMTP_USER || '',
+      pass: process.env.SMTP_PASS || '',
+    },
+  },
+  codeMinutes: Number(process.env.LOGIN_CODE_MINUTES || 10),
   entra: {
     tenantId: process.env.ENTRA_TENANT_ID || '',
     clientId: process.env.ENTRA_CLIENT_ID || '',
@@ -74,8 +98,15 @@ if (config.isProd && !config.s3.bucket) {
   console.warn('WARNING: S3_BUCKET is not set – files are stored on local disk. Make sure DATA_DIR is on persistent storage.');
 }
 
+if (!['email', 'entra', 'dev'].includes(config.authMode)) throw new Error(`Unknown AUTH_MODE "${config.authMode}".`);
 if (config.isProd && config.authMode === 'dev') {
-  throw new Error('AUTH_MODE=dev is not allowed when NODE_ENV=production. Configure Microsoft Entra ID.');
+  throw new Error('AUTH_MODE=dev is not allowed when NODE_ENV=production. Use AUTH_MODE=email or entra.');
+}
+if (config.authMode === 'email') {
+  const t = config.mail.transport;
+  if (!['graph', 'smtp', 'console'].includes(t)) throw new Error('AUTH_MODE=email needs MAIL_TRANSPORT=graph, smtp or console.');
+  if (config.isProd && t === 'console') throw new Error('MAIL_TRANSPORT=console is not allowed in production: codes would only be printed in the log.');
+  if (t !== 'console' && !config.mail.from) throw new Error('Set MAIL_FROM (the address the sign-in codes are sent from).');
 }
 
 module.exports = config;

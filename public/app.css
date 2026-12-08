@@ -213,3 +213,7 @@ mark { background: var(--pink-soft); color: inherit; border-radius: 3px; padding
   .userbox { gap: 6px; }
   .brand img { height: 24px; }
 }
+.code-input { letter-spacing: .4em; font-weight: 700 !important; font-size: 20px !important; text-align: center; }
+.linkbtn { background: none; border: 0; padding: 0; font: inherit; color: #F3B9CB; text-decoration: underline; cursor: pointer; }
+.linkbtn:hover { color: #fff; }
+.gate-info { color: #B8E8D2; margin: 14px 0 0; font-weight: 600; }

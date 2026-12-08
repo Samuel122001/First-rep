@@ -84,7 +84,7 @@ const requireEditor = (req, res, next) =>
 const requireAdmin = (req, res, next) =>
   req.user && req.user.role === 'admin' ? next() : res.status(403).json({ error: 'Administrators only.' });
 
-const PRE_SESSION_PATHS = new Set(['/auth/guest', '/auth/dev-login']);
+const PRE_SESSION_PATHS = new Set(['/auth/guest', '/auth/dev-login', '/auth/email/start', '/auth/email/verify']);
 
 // CSRF protection: every state-changing request must carry the session's CSRF token
 // in a header, and come from our own origin.
@@ -139,6 +139,8 @@ function mountAuthRoutes(app, limiter) {
     await destroySession(req, res);
     res.json({ ok: true });
   });
+
+  if (config.authMode === 'email') { mountEmailCodeRoutes(app, limiter); return; }
 
   if (config.authMode === 'dev') {
     // Local testing only – refused in production by config.js.
@@ -197,6 +199,81 @@ function mountAuthRoutes(app, limiter) {
     }
   });
 }
+
+// --- One-time code by e-mail -------------------------------------------------
+// Proves that the person controls the address: a 6-digit code is mailed to it and must be entered
+// within LOGIN_CODE_MINUTES. Only a keyed hash of the code is stored; 5 wrong tries burn the code;
+// at most 5 codes per address per hour, 30 s apart (plus the per-IP limiter on the routes).
+const CODE_KEY = process.env.LOGIN_CODE_SECRET || crypto.randomBytes(32).toString('hex');
+const MAX_TRIES = 5, MAX_SENDS_PER_HOUR = 5, RESEND_GAP_MS = 30 * 1000;
+const codeHash = (email, code) => crypto.createHmac('sha256', CODE_KEY).update(`${email}:${code}`).digest('hex');
+const nameFromEmail = (email) => email.split('@')[0].split(/[._-]+/).filter(Boolean)
+  .map((p) => p[0].toUpperCase() + p.slice(1)).join(' ');
+
+function mountEmailCodeRoutes(app, limiter) {
+  const { sendLoginCode } = require('./mailer');
+  const domains = () => config.allowedDomains.map((d) => '@' + d).join(' / ');
+
+  app.post('/auth/email/start', limiter, async (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!emailAllowed(email)) return res.status(403).json({ error: `Only ${domains()} addresses can sign in.` });
+    const now = Date.now();
+    const row = await db.get('SELECT * FROM login_codes WHERE email = ?', email);
+    if (row && now - row.last_sent < RESEND_GAP_MS) {
+      return res.status(429).json({ error: 'A code was just sent. Please wait half a minute before asking for a new one.' });
+    }
+    const inWindow = row && now - row.window_start < 3600 * 1000;
+    if (inWindow && row.sent_count >= MAX_SENDS_PER_HOUR) {
+      await audit(email, 'login_code_throttled', '', req.ip);
+      return res.status(429).json({ error: 'Too many codes requested for this address. Please try again in an hour.' });
+    }
+    const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+    await db.run(`INSERT INTO login_codes (email, code_hash, expires_at, attempts, sent_count, window_start, last_sent)
+                  VALUES (?,?,?,0,?,?,?)
+                  ON CONFLICT (email) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at,
+                    attempts = 0, sent_count = excluded.sent_count, window_start = excluded.window_start, last_sent = excluded.last_sent`,
+    email, codeHash(email, code), now + config.codeMinutes * 60 * 1000,
+    inWindow ? row.sent_count + 1 : 1, inWindow ? row.window_start : now, now);
+    try {
+      await sendLoginCode(email, code);
+    } catch (e) {
+      console.error('Sending the sign-in code failed:', e.message);
+      await db.run('DELETE FROM login_codes WHERE email = ?', email);
+      return res.status(502).json({ error: 'The sign-in code could not be sent. Please try again later.' });
+    }
+    await audit(email, 'login_code_sent', '', req.ip);
+    res.json({ ok: true, minutes: config.codeMinutes });
+  });
+
+  app.post('/auth/email/verify', limiter, async (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const code = String(req.body?.code || '').replace(/\s+/g, '');
+    if (!emailAllowed(email) || !/^\d{6}$/.test(code)) return res.status(400).json({ error: 'Enter the 6-digit code from the e-mail.' });
+    const row = await db.get('SELECT * FROM login_codes WHERE email = ?', email);
+    if (!row || row.expires_at < Date.now() || row.attempts >= MAX_TRIES) {
+      if (row) await db.run('DELETE FROM login_codes WHERE email = ? AND sent_count = ?', email, row.sent_count).catch(() => {});
+      return res.status(400).json({ error: 'The code has expired or is no longer valid. Request a new one.', expired: true });
+    }
+    const ok = crypto.timingSafeEqual(Buffer.from(codeHash(email, code)), Buffer.from(row.code_hash));
+    if (!ok) {
+      await db.run('UPDATE login_codes SET attempts = attempts + 1 WHERE email = ?', email);
+      await audit(email, 'login_code_wrong', '', req.ip);
+      const left = MAX_TRIES - row.attempts - 1;
+      return res.status(400).json({ error: left > 0 ? `Wrong code. ${left} ${left === 1 ? 'try' : 'tries'} left.` : 'Wrong code. Request a new one.', expired: left <= 0 });
+    }
+    // One use only: delete before creating the session.
+    const del = await db.run('DELETE FROM login_codes WHERE email = ? AND code_hash = ?', email, row.code_hash);
+    if (!del.changes) return res.status(400).json({ error: 'The code has already been used. Request a new one.', expired: true });
+    const existing = await db.get('SELECT name FROM users WHERE email = ?', email);
+    await upsertUser(email, existing?.name || nameFromEmail(email));
+    await destroySession(req, res);
+    await createSession(res, email);
+    await audit(email, 'login', 'email_code', req.ip);
+    res.json({ ok: true });
+  });
+}
+
+setInterval(() => db.run('DELETE FROM login_codes WHERE expires_at < ? AND window_start < ?', Date.now(), Date.now() - 3600 * 1000).catch(() => {}), 3600 * 1000).unref();
 
 module.exports = {
   loadSession, csrf, mountAuthRoutes, emailAllowed,

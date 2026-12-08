@@ -69,6 +69,15 @@ const schema = (d) => `
     target  TEXT NOT NULL DEFAULT '',
     ip      TEXT NOT NULL DEFAULT ''
   );
+  CREATE TABLE IF NOT EXISTS login_codes (
+    email        TEXT PRIMARY KEY,
+    code_hash    TEXT NOT NULL,
+    expires_at   BIGINT NOT NULL,
+    attempts     INTEGER NOT NULL DEFAULT 0,
+    sent_count   INTEGER NOT NULL DEFAULT 0,
+    window_start BIGINT NOT NULL,
+    last_sent    BIGINT NOT NULL
+  );
   CREATE INDEX IF NOT EXISTS decks_edition ON decks(edition_id);
   CREATE INDEX IF NOT EXISTS recordings_edition ON recordings(edition_id);
   CREATE INDEX IF NOT EXISTS sessions_exp ON sessions(expires_at);
@@ -76,7 +85,7 @@ const schema = (d) => `
 
 // Postgres returns BIGINT as strings: turn them back into numbers (all ours fit in a JS number).
 const fixRow = (r) => {
-  if (r) for (const k of ['expires_at', 'created_at']) if (typeof r[k] === 'string' && /^\d+$/.test(r[k])) r[k] = Number(r[k]);
+  if (r) for (const k of ['expires_at', 'created_at', 'window_start', 'last_sent']) if (typeof r[k] === 'string' && /^\d+$/.test(r[k])) r[k] = Number(r[k]);
   return r;
 };
 

@@ -27,13 +27,34 @@
         </a>
       </div>
 
+      <form id="gate-email" class="gate-form" hidden novalidate>
+        <div id="email-step">
+          <label for="email-addr">Work email</label>
+          <div class="gate-row">
+            <input id="email-addr" type="email" autocomplete="email" inputmode="email" placeholder="firstname.lastname@digitaltolk.com" required>
+            <button class="btn btn--pink" type="submit">Send code</button>
+          </div>
+          <p class="hint hint--dark">We'll e-mail you a 6-digit sign-in code. Only <span class="gate-domains"></span> addresses.</p>
+        </div>
+        <div id="code-step" hidden>
+          <label for="email-code">Code sent to <span id="code-sent-to"></span></label>
+          <div class="gate-row">
+            <input id="email-code" class="code-input" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="••••••" required>
+            <button class="btn btn--pink" type="submit">Sign in</button>
+          </div>
+          <p class="hint hint--dark">Check your inbox (and junk folder). The code is valid for <span id="code-minutes">10</span> minutes.
+            <button id="code-resend" class="linkbtn" type="button">Send a new code</button> ·
+            <button id="code-change" class="linkbtn" type="button">Use another address</button></p>
+        </div>
+      </form>
+
       <form id="gate-dev" class="gate-form" hidden>
         <label for="dev-email">Work email</label>
         <div class="gate-row">
           <input id="dev-email" type="email" autocomplete="email" placeholder="firstname.lastname@digitaltolk.com" required>
           <button class="btn btn--pink" type="submit">Sign in</button>
         </div>
-        <p class="hint hint--dark">Test mode: only <span id="gate-domains"></span> addresses are accepted.</p>
+        <p class="hint hint--dark">Test mode: only <span class="gate-domains"></span> addresses are accepted.</p>
       </form>
 
       <p id="gate-error" class="gate-error" role="alert" hidden></p>

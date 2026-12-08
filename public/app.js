@@ -74,10 +74,61 @@
     const me = state.me;
     $('#gate-sso').hidden = me.authMode !== 'entra';
     $('#gate-dev').hidden = me.authMode !== 'dev';
-    $('#gate-domains').textContent = me.allowedDomains.map((d) => `@${d}`).join(' / ');
+    $('#gate-email').hidden = me.authMode !== 'email';
+    $$('.gate-domains').forEach((el) => { el.textContent = me.allowedDomains.map((d) => `@${d}`).join(' / '); });
     $('#gate-guest').hidden = !me.allowGuest;
+    if (me.authMode === 'email') setTimeout(() => $('#email-addr').focus(), 50);
   }
-  function showGateError(msg) { const el = $('#gate-error'); el.textContent = msg; el.hidden = false; }
+  function showGateError(msg) { const el = $('#gate-error'); el.textContent = msg; el.hidden = false; el.className = 'gate-error'; }
+  function showGateInfo(msg) { const el = $('#gate-error'); el.textContent = msg; el.hidden = false; el.className = 'gate-info'; }
+  function clearGateMsg() { $('#gate-error').hidden = true; }
+
+  // --- Sign-in with a one-time code sent by e-mail ---
+  let codeEmail = '';
+  async function requestCode(btn) {
+    clearGateMsg();
+    if (btn) btn.disabled = true;
+    try {
+      const r = await api('/auth/email/start', { method: 'POST', json: { email: codeEmail } });
+      $('#code-sent-to').textContent = codeEmail;
+      $('#code-minutes').textContent = r.minutes;
+      $('#email-step').hidden = true;
+      $('#code-step').hidden = false;
+      $('#email-code').value = '';
+      $('#email-code').focus();
+      showGateInfo('Code sent – check your inbox.');
+    } catch (e) { showGateError(e.message); } finally { if (btn) btn.disabled = false; }
+  }
+  $('#gate-email').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const btn = ev.submitter;
+    if (!$('#email-step').hidden) {
+      codeEmail = $('#email-addr').value.trim().toLowerCase();
+      if (!codeEmail) return showGateError('Enter your work e-mail address.');
+      return requestCode(btn);
+    }
+    const code = $('#email-code').value.replace(/\D/g, '');
+    if (code.length !== 6) return showGateError('Enter the 6-digit code from the e-mail.');
+    btn.disabled = true;
+    try {
+      await api('/auth/email/verify', { method: 'POST', json: { email: codeEmail, code } });
+      location.reload();
+    } catch (e) {
+      showGateError(e.message);
+      $('#email-code').select();
+    } finally { btn.disabled = false; }
+  });
+  $('#email-code').addEventListener('input', (ev) => {
+    ev.target.value = ev.target.value.replace(/\D/g, '').slice(0, 6);
+    if (ev.target.value.length === 6) $('#gate-email').requestSubmit($('#code-step button[type=submit]'));
+  });
+  $('#code-resend').addEventListener('click', (ev) => requestCode(ev.currentTarget));
+  $('#code-change').addEventListener('click', () => {
+    clearGateMsg();
+    $('#code-step').hidden = true;
+    $('#email-step').hidden = false;
+    $('#email-addr').focus();
+  });
 
   $('#gate-dev').addEventListener('submit', async (ev) => {
     ev.preventDefault();
