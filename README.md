@@ -1,19 +1,19 @@
-# All Hands-arkivet · DigitalTolk
+# All Hands Archive · DigitalTolk
 
-Ett internt arkiv med alla All Hands-möten. Presentationer (slide decks) och inspelningar samlas **per månad**, så att medarbetare snabbt hittar materialet från ett visst möte. Utseendet följer DigitalTolks varumärkesmall (Jost/Figtree, `#231F20` och `#DE5D83`, pratbubblan).
+An internal archive of every All Hands meeting. Slide decks and recordings are grouped **by month**, so employees can quickly find the material from any meeting. The look follows the DigitalTolk brand template (Jost/Figtree, `#231F20` and `#DE5D83`, the speech bubble).
 
-## Funktioner
+## Features
 
-- **Månadskort per år**, med senaste mötet överst och genvägar till presentation och inspelning.
-- **Sök**: på månad och år, och **i texten på alla bilder** (t.ex. "fill rate" hittar rätt möte).
-- **Förhandsvisning** i webbläsaren. PowerPoint konverteras automatiskt till PDF vid uppladdning, och en miniatyr görs av första bilden.
-- **Inspelningar lagras inte**: bara länken till SharePoint sparas. Behörigheten till själva videon styrs fortfarande i SharePoint.
-- **Inloggade** kan ladda upp nya presentationer och lägga till inspelningslänkar. Månaden hittas automatiskt i presentationen men kan också väljas manuellt.
-- **Gästläge** ("Hoppa över inloggning") för att komma igång. Gäster kan titta men inte lägga till något. Stäng av med `ALLOW_GUEST=false`.
+- **Month cards by year**, with the latest meeting at the top and shortcuts to its presentation and recording.
+- **Search**: by month and year, and **inside the text of every slide** (e.g. "fill rate" finds the right meeting).
+- **In-browser preview**. PowerPoint files are converted to PDF on upload, and the first slide becomes a thumbnail.
+- **Recordings are not stored**: only the SharePoint link is saved. Access to the video itself is still controlled in SharePoint.
+- **Signed-in users** can upload new presentations and add recording links. The month is detected from the deck, or can be chosen manually.
+- **Guest mode** ("Skip sign-in") to get started. Guests can view but not add anything. Turn it off with `ALLOW_GUEST=false`.
 
-## Kom igång lokalt
+## Run locally
 
-Kräver Node.js 22.13 eller senare, och LibreOffice + poppler-utils för PowerPoint-förhandsvisning.
+Requires Node.js 22.13 or later, and LibreOffice + poppler-utils for PowerPoint previews.
 
 ```bash
 npm install
@@ -23,49 +23,51 @@ npm install
 npm start
 ```
 
-Öppna sedan http://localhost:3000. I testläge (`AUTH_MODE=dev`) loggar man in med bara en `@digitaltolk.com`-adress. **Testläget vägrar starta i produktion.**
+Then open http://localhost:3000. In test mode (`AUTH_MODE=dev`) you sign in with just an `@digitaltolk.com` address. **Test mode refuses to start in production.**
 
-## Importera gamla presentationer i ett svep
+## Bulk import old decks
 
 ```bash
-node scripts/import.js "/sökväg/till/All Hands.zip" --dry-run
+node scripts/import.js "/path/to/All Hands.zip" --dry-run
 ```
 
-`--dry-run` visar vilken månad varje fil hamnar på utan att spara något. Kör sedan utan `--dry-run`. Filer med "new all hands format" i namnet hoppas över (ändra med `--exclude`). Inspelningslänkar kan läggas till samtidigt med `--recordings inspelningar.csv`, med en rad per inspelning:
+`--dry-run` shows which month each file lands on without saving anything. Then run it again without `--dry-run`. Files with "new all hands format" in the name are skipped (change with `--exclude`). Recording links can be added at the same time with `--recordings recordings.csv`, one line per recording:
 
 ```
-2026-11,https://digitaltolk.sharepoint.com/:v:/s/...,All Hands November 2026
+2026-11,https://dtolk.sharepoint.com/sites/...,All Hands November 2026
 ```
 
-## Driftsättning (produktion)
+Keep that CSV out of git: this repository should not contain internal links.
 
-Sätt miljövariabler (se `.env.example`):
+## Deploying (production)
 
-| Variabel | Betydelse |
+Set environment variables (see `.env.example`):
+
+| Variable | Meaning |
 |---|---|
-| `NODE_ENV=production` | Slår på säkra cookies, HSTS och kräver riktig inloggning |
-| `BASE_URL` | Den publika adressen, t.ex. `https://allhands.digitaltolk.com` |
-| `AUTH_MODE=entra` | Inloggning med Microsoft (DigitalTolks Office 365-konton) |
-| `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET` | Från en appregistrering i Microsoft Entra ID. Redirect-URI: `<BASE_URL>/auth/callback` |
-| `ALLOWED_EMAIL_DOMAINS` | Standard `digitaltolk.com` |
-| `ADMIN_EMAILS` | Kommaseparerade adresser som får ta bort och ändra allt |
-| `ALLOW_GUEST` | `true` = visa "Hoppa över inloggning". Sätt `false` när inloggningen är på plats |
-| `RECORDING_HOSTS` | Godkända länkdomäner. Standard `digitaltolk.sharepoint.com,digitaltolk-my.sharepoint.com` |
-| `DATA_DIR` | Var databasen och filerna sparas. Ska ligga på en disk som säkerhetskopieras |
+| `NODE_ENV=production` | Secure cookies, HSTS, and real sign-in required |
+| `BASE_URL` | The public address, e.g. `https://allhands.digitaltolk.com` |
+| `AUTH_MODE=entra` | Sign in with Microsoft (DigitalTolk's Office 365 accounts) |
+| `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET` | From an app registration in Microsoft Entra ID. Redirect URI: `<BASE_URL>/auth/callback` |
+| `ALLOWED_EMAIL_DOMAINS` | Default `digitaltolk.com` |
+| `ADMIN_EMAILS` | Comma-separated addresses that can edit and delete everything |
+| `ALLOW_GUEST` | `true` = show "Skip sign-in". Set to `false` once sign-in is in place |
+| `RECORDING_HOSTS` | Allowed link hosts. Default `dtolk.sharepoint.com,dtolk-my.sharepoint.com` |
+| `DATA_DIR` | Where the database and files are stored. Put it on a disk that is backed up |
 
-Kör bakom en HTTPS-proxy (t.ex. Azure App Service, nginx eller Caddy).
+Run it behind an HTTPS proxy (e.g. Azure App Service, nginx or Caddy).
 
-## Säkerhet
+## Security
 
-- **Inloggning**: Microsoft Entra ID (OpenID Connect med PKCE). Kontot måste tillhöra rätt tenant **och** ha en e-postadress på en tillåten domän.
-- **Sessioner**: slumpade, HttpOnly- och SameSite-cookies (`__Host-`-prefix i produktion). Bara en hash av sessionen sparas i databasen. Sessioner går ut efter 8 timmar.
-- **CSRF-skydd**: alla ändringar kräver en sessionsbunden token och rätt `Origin`.
-- **Behörighet**: gäster kan bara läsa. Inloggade kan lägga till, men bara ändra eller ta bort sitt eget material. Administratörer kan ändra allt.
-- **Filer** serveras aldrig statiskt. Varje nedladdning behörighetskontrolleras och loggas, och fil-id:n är slumpade och går inte att gissa.
-- **Uppladdningar**: filtypen kontrolleras på innehållet, inte namnet (äkta PDF, eller ett PowerPoint-paket). Storleken är begränsad och dubbletter stoppas.
-- **Länkar**: bara `https` till DigitalTolks SharePoint godtas, så `javascript:`-länkar och lookalike-domäner stoppas.
-- **XSS**: strikt Content-Security-Policy (inga inline-skript eller -stilar, inga externa källor). All text sätts som text, aldrig som HTML.
-- **Skrapare och robotar**: `robots.txt` blockerar allt, `X-Robots-Tag: noindex, noai`, kända robotar, skript- och AI-crawlers blockeras, och det finns hastighetsbegränsning per IP (striktare för inloggning, filer och uppladdning). Ingenting kan läsas utan en session.
-- **Övrigt**: säkerhetsheaders via Helmet, `Referrer-Policy: no-referrer` (läcker inga SharePoint-länkar), parametriserad SQL och en granskningslogg (`/api/audit`, bara för admin).
+- **Sign-in**: Microsoft Entra ID (OpenID Connect with PKCE). The account must belong to the right tenant **and** have an email address on an allowed domain.
+- **Sessions**: random, HttpOnly, SameSite cookies (`__Host-` prefix in production). Only a hash of the session is stored. Sessions expire after 8 hours.
+- **CSRF protection**: every change requires a session-bound token and the right `Origin`.
+- **Permissions**: guests can only read. Signed-in users can add material, but only edit or delete their own. Admins can change everything.
+- **Files** are never served statically. Every download is permission-checked and logged, and file IDs are random and cannot be guessed.
+- **Uploads**: the file type is checked from the content, not the name (a real PDF or PowerPoint package). Size is limited and duplicates are rejected.
+- **Links**: only `https` links to DigitalTolk's SharePoint are accepted, so `javascript:` links and lookalike domains are rejected.
+- **XSS**: strict Content-Security-Policy (no inline scripts or styles, no external sources). All text is set as text, never as HTML.
+- **Scrapers and bots**: `robots.txt` blocks everything, `X-Robots-Tag: noindex, noai`, known bots, script clients and AI crawlers are blocked, and requests are rate-limited per IP (stricter for sign-in, files and uploads). Nothing can be read without a session.
+- **Other**: security headers via Helmet, `Referrer-Policy: no-referrer` (SharePoint links don't leak), parameterised SQL and an audit log (`/api/audit`, admins only).
 
-> Gästläget gör att vem som helst som når adressen kan titta på materialet. Använd det bara medan sidan ligger på ett internt nät, och stäng av det (`ALLOW_GUEST=false`) så fort Microsoft-inloggningen är konfigurerad.
+> Guest mode means anyone who can reach the address can view the material. Only use it while the site is on an internal network, and turn it off (`ALLOW_GUEST=false`) as soon as Microsoft sign-in is configured.

@@ -62,7 +62,7 @@ app.use((req, res, next) => {
 
 const limit = (windowMin, max) => rateLimit({
   windowMs: windowMin * 60 * 1000, limit: max, standardHeaders: 'draft-7', legacyHeaders: false,
-  message: { error: 'För många förfrågningar – vänta en stund och försök igen.' },
+  message: { error: 'Too many requests – please wait a moment and try again.' },
 });
 app.use(limit(15, 900));
 const apiLimiter = limit(15, 400);
@@ -81,7 +81,7 @@ auth.mountAuthRoutes(app, authLimiter);
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-const MONTH_NAMES = ['Januari', 'Februari', 'Mars', 'April', 'Maj', 'Juni', 'Juli', 'Augusti', 'September', 'Oktober', 'November', 'December'];
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const newId = () => crypto.randomBytes(12).toString('base64url');
 const cleanText = (s, max = 200) => String(s ?? '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
@@ -165,18 +165,18 @@ fs.mkdirSync(path.join(config.dataDir, 'incoming'), { recursive: true, mode: 0o7
 
 app.post('/api/decks', writeLimiter, auth.requireEditor, (req, res, next) => {
   upload.single('file')(req, res, (err) => {
-    if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? `Filen är större än ${config.maxUploadMb} MB.` : 'Uppladdningen misslyckades.' });
+    if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? `The file is larger than ${config.maxUploadMb} MB.` : 'The upload failed.' });
     next();
   });
 }, async (req, res) => {
   const tmp = req.file?.path;
   try {
-    if (!req.file) return res.status(400).json({ error: 'Välj en PDF- eller PowerPoint-fil (.pdf / .pptx).' });
+    if (!req.file) return res.status(400).json({ error: 'Choose a PDF or PowerPoint file (.pdf / .pptx).' });
     const kind = await files.sniffKind(tmp);
-    if (!kind) return res.status(400).json({ error: 'Filen är inte en giltig PDF eller PowerPoint (.pptx).' });
+    if (!kind) return res.status(400).json({ error: 'The file is not a valid PDF or PowerPoint (.pptx) file.' });
     const sha = await files.sha256File(tmp);
     const dup = db.prepare('SELECT d.title, e.year, e.month FROM decks d JOIN editions e ON e.id = d.edition_id WHERE sha256 = ?').get(sha);
-    if (dup) return res.status(409).json({ error: `Den här presentationen finns redan (${MONTH_NAMES[dup.month - 1]} ${dup.year}).` });
+    if (dup) return res.status(409).json({ error: `This presentation is already in the archive (${MONTH_NAMES[dup.month - 1]} ${dup.year}).` });
 
     const originalName = cleanText(Buffer.from(req.file.originalname, 'latin1').toString('utf8'), 180);
     const id = newId();
@@ -186,7 +186,7 @@ app.post('/api/decks', writeLimiter, auth.requireEditor, (req, res, next) => {
     if (!ym) ym = detected;
     if (!ym) {
       await files.removeDeckFiles(id);
-      return res.status(422).json({ error: 'Kunde inte hitta vilken månad presentationen gäller. Välj månad manuellt.', needMonth: true });
+      return res.status(422).json({ error: 'Could not tell which month this presentation is from. Please choose the month.', needMonth: true });
     }
     const edition = getOrCreateEdition(ym.year, ym.month);
     const title = cleanText(req.body.title, 140) || `All Hands ${MONTH_NAMES[ym.month - 1]} ${ym.year}`;
@@ -197,7 +197,7 @@ app.post('/api/decks', writeLimiter, auth.requireEditor, (req, res, next) => {
     res.status(201).json({ ok: true, id, year: ym.year, month: ym.month, detected: !parseYearMonth(req.body) });
   } catch (e) {
     console.error('Upload failed:', e);
-    res.status(500).json({ error: 'Något gick fel när filen skulle sparas.' });
+    res.status(500).json({ error: 'Something went wrong while saving the file.' });
   } finally {
     if (tmp) fsp.rm(tmp, { force: true }).catch(() => {});
   }
@@ -205,8 +205,8 @@ app.post('/api/decks', writeLimiter, auth.requireEditor, (req, res, next) => {
 
 app.patch('/api/decks/:id', writeLimiter, auth.requireEditor, (req, res) => {
   const deck = db.prepare('SELECT * FROM decks WHERE id = ?').get(String(req.params.id));
-  if (!deck) return res.status(404).json({ error: 'Hittades inte.' });
-  if (!canModify(req.user, deck.uploaded_by)) return res.status(403).json({ error: 'Endast den som laddade upp eller en admin kan ändra.' });
+  if (!deck) return res.status(404).json({ error: 'Not found.' });
+  if (!canModify(req.user, deck.uploaded_by)) return res.status(403).json({ error: 'Only the uploader or an admin can change this.' });
   const ym = parseYearMonth(req.body);
   const title = cleanText(req.body.title, 140);
   const editionId = ym ? getOrCreateEdition(ym.year, ym.month).id : deck.edition_id;
@@ -217,8 +217,8 @@ app.patch('/api/decks/:id', writeLimiter, auth.requireEditor, (req, res) => {
 
 app.delete('/api/decks/:id', writeLimiter, auth.requireEditor, async (req, res) => {
   const deck = db.prepare('SELECT * FROM decks WHERE id = ?').get(String(req.params.id));
-  if (!deck) return res.status(404).json({ error: 'Hittades inte.' });
-  if (!canModify(req.user, deck.uploaded_by)) return res.status(403).json({ error: 'Endast den som laddade upp eller en admin kan ta bort.' });
+  if (!deck) return res.status(404).json({ error: 'Not found.' });
+  if (!canModify(req.user, deck.uploaded_by)) return res.status(403).json({ error: 'Only the uploader or an admin can delete this.' });
   db.prepare('DELETE FROM decks WHERE id = ?').run(deck.id);
   await files.removeDeckFiles(deck.id);
   audit(req.user.email, 'deck_delete', `${deck.id} ${deck.title}`, req.ip);
@@ -227,13 +227,13 @@ app.delete('/api/decks/:id', writeLimiter, auth.requireEditor, async (req, res) 
 
 app.post('/api/recordings', writeLimiter, auth.requireEditor, (req, res) => {
   const ym = parseYearMonth(req.body || {});
-  if (!ym) return res.status(400).json({ error: 'Välj år och månad.' });
+  if (!ym) return res.status(400).json({ error: 'Choose a year and month.' });
   const url = validRecordingUrl(req.body.url);
-  if (!url) return res.status(400).json({ error: `Länken måste vara en https-länk till ${config.recordingHosts.join(' / ')}.` });
-  if (db.prepare('SELECT 1 FROM recordings WHERE url = ?').get(url)) return res.status(409).json({ error: 'Den här länken finns redan i arkivet.' });
+  if (!url) return res.status(400).json({ error: `The link must be an https link to ${config.recordingHosts.join(' / ')}.` });
+  if (db.prepare('SELECT 1 FROM recordings WHERE url = ?').get(url)) return res.status(409).json({ error: 'This link is already in the archive.' });
   const edition = getOrCreateEdition(ym.year, ym.month);
   const id = newId();
-  const title = cleanText(req.body.title, 140) || `Inspelning – All Hands ${MONTH_NAMES[ym.month - 1]} ${ym.year}`;
+  const title = cleanText(req.body.title, 140) || `Recording – All Hands ${MONTH_NAMES[ym.month - 1]} ${ym.year}`;
   db.prepare('INSERT INTO recordings (id, edition_id, title, url, added_by) VALUES (?,?,?,?,?)').run(id, edition.id, title, url, req.user.email);
   audit(req.user.email, 'recording_add', `${id} ${ym.year}-${ym.month}`, req.ip);
   res.status(201).json({ ok: true, id });
@@ -241,8 +241,8 @@ app.post('/api/recordings', writeLimiter, auth.requireEditor, (req, res) => {
 
 app.delete('/api/recordings/:id', writeLimiter, auth.requireEditor, (req, res) => {
   const rec = db.prepare('SELECT * FROM recordings WHERE id = ?').get(String(req.params.id));
-  if (!rec) return res.status(404).json({ error: 'Hittades inte.' });
-  if (!canModify(req.user, rec.added_by)) return res.status(403).json({ error: 'Endast den som lade till eller en admin kan ta bort.' });
+  if (!rec) return res.status(404).json({ error: 'Not found.' });
+  if (!canModify(req.user, rec.added_by)) return res.status(403).json({ error: 'Only the person who added it or an admin can delete this.' });
   db.prepare('DELETE FROM recordings WHERE id = ?').run(rec.id);
   audit(req.user.email, 'recording_delete', `${rec.id} ${rec.title}`, req.ip);
   res.json({ ok: true });
@@ -252,7 +252,7 @@ app.get('/api/audit', auth.requireAdmin, (_req, res) => {
   res.json({ entries: db.prepare('SELECT * FROM audit_log ORDER BY id DESC LIMIT 300').all() });
 });
 
-app.use('/api', (_req, res) => res.status(404).json({ error: 'Okänd adress.' }));
+app.use('/api', (_req, res) => res.status(404).json({ error: 'Unknown address.' }));
 
 // ---------------------------------------------------------------------------
 // Files – never served statically; every request is checked.
@@ -300,12 +300,12 @@ app.use((_req, res) => res.status(404).type('text').send('Not found'));
 // eslint-disable-next-line no-unused-vars
 app.use((err, _req, res, _next) => {
   console.error(err);
-  res.status(500).json({ error: 'Internt fel.' });
+  res.status(500).json({ error: 'Internal error.' });
 });
 
 if (require.main === module) {
   app.listen(config.port, () => {
-    console.log(`All Hands-arkivet körs på ${config.baseUrl} (inloggning: ${config.authMode}, gäståtkomst: ${config.allowGuest ? 'på' : 'av'})`);
+    console.log(`All Hands Archive running at ${config.baseUrl} (sign-in: ${config.authMode}, guest access: ${config.allowGuest ? 'on' : 'off'})`);
   });
 }
 

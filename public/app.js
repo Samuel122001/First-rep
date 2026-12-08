@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  const MONTHS = ['Januari', 'Februari', 'Mars', 'April', 'Maj', 'Juni', 'Juli', 'Augusti', 'September', 'Oktober', 'November', 'December'];
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
@@ -41,7 +41,7 @@
     const res = await fetch(path, { credentials: 'same-origin', ...opts, headers });
     let data = {};
     try { data = await res.json(); } catch { /* empty */ }
-    if (!res.ok) { const e = new Error(data.error || `Fel (${res.status})`); e.status = res.status; e.data = data; throw e; }
+    if (!res.ok) { const e = new Error(data.error || `Error (${res.status})`); e.status = res.status; e.data = data; throw e; }
     return data;
   }
 
@@ -60,8 +60,8 @@
     const params = new URLSearchParams(location.search);
     if (params.get('error')) {
       showGateError(params.get('error') === 'domain'
-        ? `Du måste logga in med en adress på ${state.me.allowedDomains.join(' eller ')}.`
-        : 'Inloggningen misslyckades. Försök igen.');
+        ? `You must sign in with an ${state.me.allowedDomains.map((d) => '@' + d).join(' or ')} address.`
+        : 'Sign-in failed. Please try again.');
       history.replaceState(null, '', location.pathname + location.hash);
     }
     if (!state.me.user && !state.me.guest) return showGate();
@@ -103,7 +103,7 @@
     const chip = $('#user-chip');
     chip.replaceChildren();
     if (user) chip.append(h('span', { class: 'avatar', title: user.email }, (user.name || user.email).slice(0, 1)), h('span', {}, user.name || user.email));
-    else if (guest) chip.append(h('span', { class: 'guest-tag' }, 'Gäst'));
+    else if (guest) chip.append(h('span', { class: 'guest-tag' }, 'Guest'));
     $('#add-btn').hidden = !user || user.role === 'viewer';
     $('#logout-btn').hidden = !user;
     $('#login-btn').hidden = !guest;
@@ -139,13 +139,13 @@
   function card(e, isNewest) {
     const tags = [];
     tags.push(e.decks.length
-      ? h('span', { class: 'tag' }, '▤ ', e.decks.length > 1 ? `${e.decks.length} presentationer` : 'Presentation')
-      : h('span', { class: 'tag tag--missing' }, 'Ingen presentation'));
+      ? h('span', { class: 'tag' }, '▤ ', e.decks.length > 1 ? `${e.decks.length} presentations` : 'Presentation')
+      : h('span', { class: 'tag tag--missing' }, 'No presentation'));
     tags.push(e.recordings.length
-      ? h('span', { class: 'tag tag--rec' }, '▶ ', e.recordings.length > 1 ? `${e.recordings.length} inspelningar` : 'Inspelning')
-      : h('span', { class: 'tag tag--missing' }, 'Ingen inspelning'));
-    return h('button', { class: 'card', type: 'button', onclick: () => openMonth(key(e)), 'aria-label': `Öppna All Hands ${e.label}` },
-      h('div', { class: 'card-media' }, thumbFor(e), isNewest && h('span', { class: 'newest' }, 'Senaste')),
+      ? h('span', { class: 'tag tag--rec' }, '▶ ', e.recordings.length > 1 ? `${e.recordings.length} recordings` : 'Recording')
+      : h('span', { class: 'tag tag--missing' }, 'No recording'));
+    return h('button', { class: 'card', type: 'button', onclick: () => openMonth(key(e)), 'aria-label': `Open All Hands ${e.label}` },
+      h('div', { class: 'card-media' }, thumbFor(e), isNewest && h('span', { class: 'newest' }, 'Latest')),
       h('div', { class: 'card-body' },
         h('div', { class: 'card-title' }, e.label),
         h('div', { class: 'card-tags' }, tags)));
@@ -157,15 +157,15 @@
     if (!e || state.q || state.year !== 'all' || state.type !== 'all') { hero.hidden = true; return; }
     hero.hidden = false;
     const actions = [];
-    if (e.decks[0]) actions.push(h('button', { class: 'btn btn--pink btn--lg', type: 'button', onclick: () => openMonth(key(e)) }, '▤  Se presentationen'));
-    if (e.recordings[0]) actions.push(h('a', { class: 'btn btn--outline btn--lg', href: e.recordings[0].url, target: '_blank', rel: 'noopener noreferrer' }, '▶  Se inspelningen'));
+    if (e.decks[0]) actions.push(h('button', { class: 'btn btn--pink btn--lg', type: 'button', onclick: () => openMonth(key(e)) }, '▤  View presentation'));
+    if (e.recordings[0]) actions.push(h('a', { class: 'btn btn--outline btn--lg', href: e.recordings[0].url, target: '_blank', rel: 'noopener noreferrer' }, '▶  Watch recording'));
     const media = thumbFor(e);
     media.addEventListener('click', () => openMonth(key(e)));
     hero.replaceChildren(
       h('div', { class: 'hero-text' },
-        h('p', { class: 'eyebrow eyebrow--dark' }, h('span', { class: 'dot' }), 'Senaste All Hands'),
+        h('p', { class: 'eyebrow eyebrow--dark' }, h('span', { class: 'dot' }), 'Latest All Hands'),
         h('h1', {}, e.label),
-        h('p', { class: 'lead' }, `${state.editions.length} månader i arkivet. Klicka på en månad för att se presentation och inspelning.`),
+        h('p', { class: 'lead' }, `${state.editions.length} ${state.editions.length === 1 ? 'month' : 'months'} in the archive. Click a month to see its presentation and recording.`),
         h('div', { class: 'hero-actions' }, actions)),
       h('div', { class: 'hero-media' }, media.tagName === 'IMG' ? media : h('div', { class: 'bubble-xl' }, media)));
   }
@@ -174,7 +174,7 @@
     const years = [...new Set(state.editions.map((e) => e.year))];
     const box = $('#year-filter');
     box.replaceChildren(
-      h('button', { class: `pill ${state.year === 'all' ? 'is-active' : ''}`, type: 'button', onclick: () => { state.year = 'all'; render(); } }, 'Alla år'),
+      h('button', { class: `pill ${state.year === 'all' ? 'is-active' : ''}`, type: 'button', onclick: () => { state.year = 'all'; render(); } }, 'All years'),
       ...years.map((y) => h('button', { class: `pill ${state.year === String(y) ? 'is-active' : ''}`, type: 'button', onclick: () => { state.year = String(y); render(); } }, String(y))));
   }
 
@@ -189,7 +189,7 @@
     const newest = state.editions[0] && key(state.editions[0]);
     for (const [year, eds] of byYear) {
       archive.append(h('section', { class: 'year' },
-        h('div', { class: 'year-head' }, h('h2', {}, String(year)), h('span', {}, `${eds.length} ${eds.length === 1 ? 'månad' : 'månader'}`)),
+        h('div', { class: 'year-head' }, h('h2', {}, String(year)), h('span', {}, `${eds.length} ${eds.length === 1 ? 'month' : 'months'}`)),
         h('div', { class: 'grid' }, eds.map((e) => card(e, key(e) === newest)))));
     }
     const empty = $('#empty');
@@ -197,10 +197,10 @@
     if (!list.length) {
       const nothing = !state.editions.length;
       empty.replaceChildren(bubble('?', '#231F20'),
-        h('h3', {}, nothing ? 'Arkivet är tomt än så länge' : 'Inga träffar'),
+        h('h3', {}, nothing ? 'The archive is empty so far' : 'No results'),
         h('p', {}, nothing
-          ? (state.me.user ? 'Klicka på ”Lägg till” för att ladda upp den första presentationen.' : 'Inget material har laddats upp ännu.')
-          : 'Prova ett annat sökord eller ta bort filtren.'));
+          ? (state.me.user ? 'Click “Add” to upload the first presentation.' : 'Nothing has been uploaded yet.')
+          : 'Try another search term or clear the filters.'));
     }
   }
 
@@ -244,7 +244,7 @@
       if (state.q !== q) return;
       state.searchEditionKeys = new Set(hits.map((x) => `${x.year}-${String(x.month).padStart(2, '0')}`));
       box.hidden = !hits.length;
-      box.replaceChildren(h('h3', {}, `Hittades i presentationerna (${hits.length})`),
+      box.replaceChildren(h('h3', {}, `Found in presentations (${hits.length})`),
         ...hits.map((x) => h('button', { class: 'hit', type: 'button', onclick: () => openMonth(`${x.year}-${String(x.month).padStart(2, '0')}`, x.deckId) },
           h('span', { class: 'hit-month' }, `${MONTHS[x.month - 1]} ${x.year}`),
           h('span', { class: 'hit-title' }, x.title),
@@ -263,25 +263,25 @@
 
   function showMonth(k, deckId) {
     const e = state.editions.find((x) => key(x) === k);
-    if (!e) { toast('Den månaden finns inte i arkivet.'); return; }
+    if (!e) { toast('That month is not in the archive.'); return; }
     $('#month-title').textContent = e.label;
     const body = $('#month-body');
     body.replaceChildren();
 
     // Recordings first – they are what most people look for.
-    body.append(h('div', { class: 'section-title' }, h('span', { class: 'dot' }), 'Inspelning'));
-    if (!e.recordings.length) body.append(h('div', { class: 'none' }, 'Ingen inspelning har lagts till för den här månaden.'));
+    body.append(h('div', { class: 'section-title' }, h('span', { class: 'dot' }), e.recordings.length > 1 ? 'Recordings' : 'Recording'));
+    if (!e.recordings.length) body.append(h('div', { class: 'none' }, 'No recording has been added for this month.'));
     for (const r of e.recordings) {
       body.append(h('div', { class: 'item' },
         h('div', { class: 'item-main' }, h('span', { class: 'item-icon item-icon--rec', 'aria-hidden': 'true' }, '▶'),
-          h('div', { class: 'item-text' }, h('div', { class: 'item-title' }, r.title), h('div', { class: 'item-meta' }, 'Öppnas i SharePoint'))),
+          h('div', { class: 'item-text' }, h('div', { class: 'item-title' }, r.title), h('div', { class: 'item-meta' }, 'Opens in SharePoint'))),
         h('div', { class: 'item-actions' },
-          h('a', { class: 'btn btn--pink', href: r.url, target: '_blank', rel: 'noopener noreferrer' }, 'Se inspelningen ↗'),
-          r.canEdit && h('button', { class: 'btn btn--text danger', type: 'button', onclick: () => removeItem('recordings', r.id, r.title) }, 'Ta bort'))));
+          h('a', { class: 'btn btn--pink', href: r.url, target: '_blank', rel: 'noopener noreferrer' }, 'Watch recording ↗'),
+          r.canEdit && h('button', { class: 'btn btn--text danger', type: 'button', onclick: () => removeItem('recordings', r.id, r.title) }, 'Delete'))));
     }
 
-    body.append(h('div', { class: 'section-title' }, h('span', { class: 'dot' }), e.decks.length > 1 ? 'Presentationer' : 'Presentation'));
-    if (!e.decks.length) body.append(h('div', { class: 'none' }, 'Ingen presentation har laddats upp för den här månaden.'));
+    body.append(h('div', { class: 'section-title' }, h('span', { class: 'dot' }), e.decks.length > 1 ? 'Presentations' : 'Presentation'));
+    if (!e.decks.length) body.append(h('div', { class: 'none' }, 'No presentation has been uploaded for this month.'));
     const viewer = h('iframe', { class: 'viewer', title: 'Presentation', hidden: true });
     const items = [];
     const select = (d, el) => {
@@ -292,13 +292,13 @@
       const el = h('div', { class: 'item' },
         h('div', { class: 'item-main' }, h('span', { class: 'item-icon', 'aria-hidden': 'true' }, d.kind.toUpperCase()),
           h('div', { class: 'item-text' }, h('div', { class: 'item-title' }, d.title),
-            h('div', { class: 'item-meta' }, [d.slide_count && `${d.slide_count} bilder`, fmtSize(d.size), d.original_name].filter(Boolean).join(' · ')))),
+            h('div', { class: 'item-meta' }, [d.slide_count && `${d.slide_count} slides`, fmtSize(d.size), d.original_name].filter(Boolean).join(' · ')))),
         h('div', { class: 'item-actions' },
-          d.has_preview && e.decks.length > 1 && h('button', { class: 'btn btn--outline', type: 'button', onclick: () => select(d, el) }, 'Visa'),
-          d.has_preview && h('a', { class: 'btn btn--outline', href: `/files/${d.id}/view`, target: '_blank', rel: 'noopener' }, 'Helskärm ↗'),
-          h('a', { class: 'btn btn--ink', href: `/files/${d.id}/download` }, 'Ladda ner'),
-          d.canEdit && h('button', { class: 'btn btn--text', type: 'button', onclick: () => editDeck(d, e) }, 'Ändra'),
-          d.canEdit && h('button', { class: 'btn btn--text danger', type: 'button', onclick: () => removeItem('decks', d.id, d.title) }, 'Ta bort')));
+          d.has_preview && e.decks.length > 1 && h('button', { class: 'btn btn--outline', type: 'button', onclick: () => select(d, el) }, 'Show'),
+          d.has_preview && h('a', { class: 'btn btn--outline', href: `/files/${d.id}/view`, target: '_blank', rel: 'noopener' }, 'Full screen ↗'),
+          h('a', { class: 'btn btn--ink', href: `/files/${d.id}/download` }, 'Download'),
+          d.canEdit && h('button', { class: 'btn btn--text', type: 'button', onclick: () => editDeck(d, e) }, 'Edit'),
+          d.canEdit && h('button', { class: 'btn btn--text danger', type: 'button', onclick: () => removeItem('decks', d.id, d.title) }, 'Delete')));
       items.push(el);
       body.append(el);
     }
@@ -320,24 +320,24 @@
   window.addEventListener('popstate', route);
 
   async function removeItem(kind, id, title) {
-    if (!confirm(`Ta bort ”${title}” från arkivet?`)) return;
+    if (!confirm(`Delete “${title}” from the archive?`)) return;
     try {
       await api(`/api/${kind}/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      toast('Borttaget.');
+      toast('Deleted.');
       monthDialog.close();
       await load();
     } catch (e) { toast(e.message); }
   }
 
   function editDeck(d, e) {
-    const title = prompt('Titel på presentationen:', d.title);
+    const title = prompt('Presentation title:', d.title);
     if (title === null) return;
-    const ym = prompt('Vilken månad gäller den? (ÅÅÅÅ-MM)', key(e));
+    const ym = prompt('Which month is it from? (YYYY-MM)', key(e));
     if (ym === null) return;
     const m = /^(\d{4})-(\d{1,2})$/.exec(ym.trim());
-    if (!m) { toast('Ange månad som ÅÅÅÅ-MM, t.ex. 2026-11.'); return; }
+    if (!m) { toast('Enter the month as YYYY-MM, e.g. 2026-11.'); return; }
     api(`/api/decks/${encodeURIComponent(d.id)}`, { method: 'PATCH', json: { title, year: +m[1], month: +m[2] } })
-      .then(async () => { toast('Sparat.'); monthDialog.close(); await load(); })
+      .then(async () => { toast('Saved.'); monthDialog.close(); await load(); })
       .catch((err) => toast(err.message));
   }
 
@@ -350,7 +350,7 @@
     const now = new Date();
     $$('.month-select').forEach((s) => {
       const keepAuto = s.options[0] && s.options[0].value === '';
-      s.replaceChildren(...(keepAuto ? [h('option', { value: '' }, 'Hitta automatiskt i presentationen')] : []),
+      s.replaceChildren(...(keepAuto ? [h('option', { value: '' }, 'Detect from the presentation')] : []),
         ...MONTHS.map((m, i) => h('option', { value: i + 1 }, m)));
       if (!keepAuto) s.value = String(now.getMonth() + 1);
     });
@@ -371,7 +371,7 @@
   ['dragleave', 'drop'].forEach((n) => drop.addEventListener(n, () => drop.classList.remove('is-over')));
   fileInput.addEventListener('change', () => {
     const f = fileInput.files[0];
-    $('#drop-label').textContent = f ? `${f.name} (${fmtSize(f.size)})` : 'Släpp en fil här eller klicka för att välja';
+    $('#drop-label').textContent = f ? `${f.name} (${fmtSize(f.size)})` : 'Drop a file here or click to choose';
   });
 
   function setMsg(form, msg, ok) {
@@ -383,17 +383,17 @@
     ev.preventDefault();
     const form = ev.currentTarget, btn = $('button[type=submit]', form);
     const f = fileInput.files[0];
-    if (!f) return setMsg(form, 'Välj en fil först.');
-    if (f.size > state.me.maxUploadMb * 1024 * 1024) return setMsg(form, `Filen är större än ${state.me.maxUploadMb} MB.`);
+    if (!f) return setMsg(form, 'Choose a file first.');
+    if (f.size > state.me.maxUploadMb * 1024 * 1024) return setMsg(form, `The file is larger than ${state.me.maxUploadMb} MB.`);
     const fd = new FormData();
     const month = form.month.value;
     if (month) { fd.append('month', month); fd.append('year', form.year.value); }
     fd.append('title', form.title.value);
     fd.append('file', f);
-    btn.disabled = true; setMsg(form, 'Laddar upp och förbereder förhandsvisning… (kan ta en minut för PowerPoint)', true);
+    btn.disabled = true; setMsg(form, 'Uploading and preparing the preview… (can take a minute for PowerPoint)', true);
     try {
       const r = await api('/api/decks', { method: 'POST', body: fd });
-      setMsg(form, `Sparad under ${MONTHS[r.month - 1]} ${r.year}${r.detected ? ' (månaden hittades automatiskt)' : ''}.`, true);
+      setMsg(form, `Saved under ${MONTHS[r.month - 1]} ${r.year}${r.detected ? ' (month detected automatically)' : ''}.`, true);
       form.reset(); fileInput.dispatchEvent(new Event('change')); fillSelects();
       await load();
     } catch (e) {
@@ -408,11 +408,11 @@
     btn.disabled = true;
     try {
       await api('/api/recordings', { method: 'POST', json: { url: form.url.value, year: +form.year.value, month: +form.month.value, title: form.title.value } });
-      setMsg(form, `Länken sparades under ${MONTHS[form.month.value - 1]} ${form.year.value}.`, true);
+      setMsg(form, `Link saved under ${MONTHS[form.month.value - 1]} ${form.year.value}.`, true);
       form.url.value = ''; form.title.value = '';
       await load();
     } catch (e) { setMsg(form, e.message); } finally { btn.disabled = false; }
   });
 
-  boot().catch((e) => { document.body.textContent = `Kunde inte ladda arkivet: ${e.message}`; });
+  boot().catch((e) => { document.body.textContent = `Could not load the archive: ${e.message}`; });
 })();

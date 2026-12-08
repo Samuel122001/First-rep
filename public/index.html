@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="sv">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow, noarchive">
   <meta name="referrer" content="no-referrer">
-  <title>All Hands-arkivet · DigitalTolk</title>
+  <title>All Hands Archive · DigitalTolk</title>
   <link rel="icon" href="/img/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/app.css">
   <script src="/app.js" defer></script>
@@ -16,52 +16,52 @@
     <div class="gate-glow" aria-hidden="true"></div>
     <div class="gate-card">
       <img src="/img/digitaltolk-ondark.png" alt="DigitalTolk" class="gate-logo" width="240" height="50">
-      <p class="eyebrow eyebrow--dark"><span class="dot"></span>Internt · endast för medarbetare</p>
-      <h1>All Hands-arkivet</h1>
-      <p class="gate-lead">Alla tidigare All Hands-presentationer och inspelningar, samlade per månad.</p>
+      <p class="eyebrow eyebrow--dark"><span class="dot"></span>Internal · employees only</p>
+      <h1>All Hands Archive</h1>
+      <p class="gate-lead">Every All Hands presentation and recording, organised by month.</p>
 
       <div id="gate-sso" hidden>
         <a class="btn btn--pink btn--lg" href="/auth/login">
           <svg viewBox="0 0 21 21" width="18" height="18" aria-hidden="true"><path fill="#F25022" d="M1 1h9v9H1z"/><path fill="#7FBA00" d="M11 1h9v9h-9z"/><path fill="#00A4EF" d="M1 11h9v9H1z"/><path fill="#FFB900" d="M11 11h9v9h-9z"/></svg>
-          Logga in med ditt DigitalTolk-konto
+          Sign in with your DigitalTolk account
         </a>
       </div>
 
       <form id="gate-dev" class="gate-form" hidden>
-        <label for="dev-email">Jobbmejl</label>
+        <label for="dev-email">Work email</label>
         <div class="gate-row">
-          <input id="dev-email" type="email" autocomplete="email" placeholder="fornamn.efternamn@digitaltolk.com" required>
-          <button class="btn btn--pink" type="submit">Logga in</button>
+          <input id="dev-email" type="email" autocomplete="email" placeholder="firstname.lastname@digitaltolk.com" required>
+          <button class="btn btn--pink" type="submit">Sign in</button>
         </div>
-        <p class="hint hint--dark">Testläge: bara adresser på <span id="gate-domains"></span> godtas.</p>
+        <p class="hint hint--dark">Test mode: only <span id="gate-domains"></span> addresses are accepted.</p>
       </form>
 
       <p id="gate-error" class="gate-error" role="alert" hidden></p>
 
-      <button id="gate-guest" class="btn btn--ghost-dark" type="button" hidden>Hoppa över inloggning →</button>
+      <button id="gate-guest" class="btn btn--ghost-dark" type="button" hidden>Skip sign-in →</button>
     </div>
   </section>
 
   <!-- App -->
   <div id="app" hidden>
     <header class="topbar">
-      <a href="#/" class="brand" aria-label="Till startsidan">
+      <a href="#/" class="brand" aria-label="Home">
         <img src="/img/digitaltolk.png" alt="DigitalTolk" width="150" height="31">
         <span class="brand-divider" aria-hidden="true"></span>
-        <span class="brand-name">All Hands-arkivet</span>
+        <span class="brand-name">All Hands Archive</span>
       </a>
       <div class="search">
         <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        <input id="search" type="search" placeholder="Sök månad, år eller något som sades i en presentation…" autocomplete="off" aria-label="Sök">
+        <input id="search" type="search" placeholder="Search a month, a year or anything said in a presentation…" autocomplete="off" aria-label="Search">
         <kbd>/</kbd>
       </div>
       <div class="userbox">
         <button id="add-btn" class="btn btn--pink" type="button" hidden>
-          <span aria-hidden="true">+</span> Lägg till
+          <span aria-hidden="true">+</span> Add
         </button>
         <span id="user-chip" class="chip-user"></span>
-        <button id="login-btn" class="btn btn--outline" type="button" hidden>Logga in</button>
-        <button id="logout-btn" class="btn btn--text" type="button" hidden>Logga ut</button>
+        <button id="login-btn" class="btn btn--outline" type="button" hidden>Sign in</button>
+        <button id="logout-btn" class="btn btn--text" type="button" hidden>Sign out</button>
       </div>
     </header>
 
@@ -71,11 +71,11 @@
       <section id="search-results" class="search-results" hidden></section>
 
       <div class="toolbar">
-        <div id="year-filter" class="pills" role="tablist" aria-label="Filtrera på år"></div>
-        <div class="pills" role="group" aria-label="Filtrera på typ">
-          <button class="pill is-active" data-type="all" type="button">Allt</button>
-          <button class="pill" data-type="decks" type="button">Har presentation</button>
-          <button class="pill" data-type="recordings" type="button">Har inspelning</button>
+        <div id="year-filter" class="pills" role="tablist" aria-label="Filter by year"></div>
+        <div class="pills" role="group" aria-label="Filter by type">
+          <button class="pill is-active" data-type="all" type="button">All</button>
+          <button class="pill" data-type="decks" type="button">With presentation</button>
+          <button class="pill" data-type="recordings" type="button">With recording</button>
         </div>
       </div>
 
@@ -85,7 +85,7 @@
 
     <footer class="footer">
       <img src="/img/digitaltolk.png" alt="DigitalTolk" width="110" height="23">
-      <span>Internt material – får inte delas utanför bolaget.</span>
+      <span>Internal material – do not share outside the company.</span>
     </footer>
   </div>
 
@@ -97,7 +97,7 @@
           <p class="eyebrow"><span class="dot"></span>All Hands</p>
           <h2 id="month-title"></h2>
         </div>
-        <button class="icon-btn" data-close type="button" aria-label="Stäng">✕</button>
+        <button class="icon-btn" data-close type="button" aria-label="Close">✕</button>
       </header>
       <div id="month-body"></div>
     </div>
@@ -108,57 +108,57 @@
     <div class="sheet-inner">
       <header class="sheet-head">
         <div>
-          <p class="eyebrow"><span class="dot"></span>Nytt material</p>
-          <h2 id="add-title">Lägg till i arkivet</h2>
+          <p class="eyebrow"><span class="dot"></span>New material</p>
+          <h2 id="add-title">Add to the archive</h2>
         </div>
-        <button class="icon-btn" data-close type="button" aria-label="Stäng">✕</button>
+        <button class="icon-btn" data-close type="button" aria-label="Close">✕</button>
       </header>
 
       <div class="tabs" role="tablist">
         <button class="tab is-active" data-tab="deck" type="button" role="tab">Presentation</button>
-        <button class="tab" data-tab="rec" type="button" role="tab">Inspelning</button>
+        <button class="tab" data-tab="rec" type="button" role="tab">Recording</button>
       </div>
 
       <form id="deck-form" class="form" data-pane="deck">
         <label class="drop" id="drop">
           <input id="deck-file" type="file" accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation" required>
           <span class="drop-icon" aria-hidden="true">⬆</span>
-          <strong id="drop-label">Släpp en fil här eller klicka för att välja</strong>
-          <span class="hint">PowerPoint (.pptx) eller PDF · max <span class="max-mb"></span> MB</span>
+          <strong id="drop-label">Drop a file here or click to choose</strong>
+          <span class="hint">PowerPoint (.pptx) or PDF · max <span class="max-mb"></span> MB</span>
         </label>
         <div class="grid2">
-          <label>Månad
-            <select name="month" class="month-select"><option value="">Hitta automatiskt i presentationen</option></select>
+          <label>Month
+            <select name="month" class="month-select"><option value="">Detect from the presentation</option></select>
           </label>
-          <label>År
+          <label>Year
             <select name="year" class="year-select"></select>
           </label>
         </div>
-        <label>Titel <span class="hint">(valfritt)</span>
-          <input name="title" maxlength="140" placeholder="T.ex. All Hands November 2026">
+        <label>Title <span class="hint">(optional)</span>
+          <input name="title" maxlength="140" placeholder="e.g. All Hands November 2026">
         </label>
         <p class="form-msg" role="status"></p>
-        <button class="btn btn--pink btn--block" type="submit">Spara presentation</button>
+        <button class="btn btn--pink btn--block" type="submit">Save presentation</button>
       </form>
 
       <form id="rec-form" class="form" data-pane="rec" hidden>
-        <label>Länk till inspelningen i SharePoint
-          <input name="url" type="url" required placeholder="https://digitaltolk.sharepoint.com/…" maxlength="2000">
+        <label>Link to the recording in SharePoint
+          <input name="url" type="url" required placeholder="https://dtolk.sharepoint.com/…" maxlength="2000">
         </label>
         <div class="grid2">
-          <label>Månad
+          <label>Month
             <select name="month" class="month-select" required></select>
           </label>
-          <label>År
+          <label>Year
             <select name="year" class="year-select" required></select>
           </label>
         </div>
-        <label>Titel <span class="hint">(valfritt)</span>
-          <input name="title" maxlength="140" placeholder="T.ex. Inspelning – All Hands November 2026">
+        <label>Title <span class="hint">(optional)</span>
+          <input name="title" maxlength="140" placeholder="e.g. Recording – All Hands November 2026">
         </label>
-        <p class="hint">Inspelningen lagras inte här – bara länken. Behörigheten styrs fortfarande i SharePoint.</p>
+        <p class="hint">The recording itself is not stored here – only the link. Access is still controlled in SharePoint.</p>
         <p class="form-msg" role="status"></p>
-        <button class="btn btn--pink btn--block" type="submit">Spara länk</button>
+        <button class="btn btn--pink btn--block" type="submit">Save link</button>
       </form>
     </div>
   </dialog>

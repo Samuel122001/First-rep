@@ -74,17 +74,17 @@ function upsertUser(email, name) {
 
 // --- guards ---------------------------------------------------------------
 const requireViewer = (req, res, next) =>
-  req.session ? next() : res.status(401).json({ error: 'Logga in för att se arkivet.' });
+  req.session ? next() : res.status(401).json({ error: 'Please sign in to view the archive.' });
 
 const requireUser = (req, res, next) =>
-  req.user ? next() : res.status(401).json({ error: 'Du måste vara inloggad med ditt DigitalTolk-konto.' });
+  req.user ? next() : res.status(401).json({ error: 'You must be signed in with your DigitalTolk account.' });
 
 const requireEditor = (req, res, next) =>
   req.user && (req.user.role === 'editor' || req.user.role === 'admin')
-    ? next() : res.status(403).json({ error: 'Du har inte behörighet att lägga till material.' });
+    ? next() : res.status(403).json({ error: 'You are not allowed to add material.' });
 
 const requireAdmin = (req, res, next) =>
-  req.user && req.user.role === 'admin' ? next() : res.status(403).json({ error: 'Endast administratörer.' });
+  req.user && req.user.role === 'admin' ? next() : res.status(403).json({ error: 'Administrators only.' });
 
 const PRE_SESSION_PATHS = new Set(['/auth/guest', '/auth/dev-login']);
 
@@ -94,15 +94,15 @@ function csrf(req, res, next) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
   const origin = req.headers.origin;
   const ownOrigin = new URL(config.baseUrl).origin;
-  if (origin && origin !== ownOrigin) return res.status(403).json({ error: 'Ogiltigt ursprung.' });
+  if (origin && origin !== ownOrigin) return res.status(403).json({ error: 'Invalid origin.' });
   // Starting a session: no token exists yet, so require the browser's Origin header instead.
   if (PRE_SESSION_PATHS.has(req.path)) {
-    return origin === ownOrigin ? next() : res.status(403).json({ error: 'Ogiltigt ursprung.' });
+    return origin === ownOrigin ? next() : res.status(403).json({ error: 'Invalid origin.' });
   }
   const t = req.headers['x-csrf-token'];
   if (!req.session || typeof t !== 'string' || t.length !== req.session.csrf.length ||
       !crypto.timingSafeEqual(Buffer.from(t), Buffer.from(req.session.csrf))) {
-    return res.status(403).json({ error: 'Sessionen har gått ut. Ladda om sidan.' });
+    return res.status(403).json({ error: 'Your session has expired. Please reload the page.' });
   }
   next();
 }
@@ -130,7 +130,7 @@ function mountAuthRoutes(app, limiter) {
   const { generators } = require('openid-client');
 
   app.post('/auth/guest', limiter, (req, res) => {
-    if (!config.allowGuest) return res.status(403).json({ error: 'Gäståtkomst är avstängd.' });
+    if (!config.allowGuest) return res.status(403).json({ error: 'Guest access is turned off.' });
     createSession(res, null);
     audit('guest', 'guest_session', '', req.ip);
     res.json({ ok: true });
@@ -146,7 +146,7 @@ function mountAuthRoutes(app, limiter) {
     // Local testing only – refused in production by config.js.
     app.post('/auth/dev-login', limiter, (req, res) => {
       const email = String(req.body?.email || '').trim().toLowerCase();
-      if (!emailAllowed(email)) return res.status(403).json({ error: `Endast adresser på ${config.allowedDomains.join(' / ')} kan logga in.` });
+      if (!emailAllowed(email)) return res.status(403).json({ error: `Only ${config.allowedDomains.map((d) => '@' + d).join(' / ')} addresses can sign in.` });
       upsertUser(email, email.split('@')[0]);
       destroySession(req, res);
       createSession(res, email);

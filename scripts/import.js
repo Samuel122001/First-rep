@@ -30,7 +30,7 @@ const source = args[0];
 const config = require('../src/config');
 const { db, audit, getOrCreateEdition } = require('../src/db');
 const files = require('../src/files');
-const MONTHS = ['Januari', 'Februari', 'Mars', 'April', 'Maj', 'Juni', 'Juli', 'Augusti', 'September', 'Oktober', 'November', 'December'];
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 async function walk(dir) {
   const out = [];
@@ -55,11 +55,11 @@ async function main() {
 
   for (const file of decks.sort()) {
     const name = path.basename(file);
-    if (exclude && name.toLowerCase().includes(exclude)) { report.skipped.push(`${name} (exkluderad)`); continue; }
+    if (exclude && name.toLowerCase().includes(exclude)) { report.skipped.push(`${name} (excluded)`); continue; }
     const kind = await files.sniffKind(file);
-    if (!kind) { report.skipped.push(`${name} (inte en giltig pptx/pdf)`); continue; }
+    if (!kind) { report.skipped.push(`${name} (not a valid pptx/pdf)`); continue; }
     const sha = await files.sha256File(file);
-    if (db.prepare('SELECT 1 FROM decks WHERE sha256 = ?').get(sha)) { report.skipped.push(`${name} (finns redan)`); continue; }
+    if (db.prepare('SELECT 1 FROM decks WHERE sha256 = ?').get(sha)) { report.skipped.push(`${name} (already in archive)`); continue; }
 
     const id = crypto.randomBytes(12).toString('base64url');
     const work = path.join(config.dataDir, 'incoming', `${id}.tmp`);
@@ -67,7 +67,7 @@ async function main() {
     try {
       const info = await files.processDeck(work, id, kind);
       const ym = files.detectMonth(info.text.slice(0, 4000), name);
-      if (!ym) { await files.removeDeckFiles(id); report.failed.push(`${name} – hittade ingen månad`); continue; }
+      if (!ym) { await files.removeDeckFiles(id); report.failed.push(`${name} – no month found`); continue; }
       const label = `${MONTHS[ym.month - 1]} ${ym.year}`;
       if (dryRun) { await files.removeDeckFiles(id); report.added.push(`${label}  ←  ${name}`); continue; }
       const ed = getOrCreateEdition(ym.year, ym.month);
@@ -75,7 +75,7 @@ async function main() {
                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
         .run(id, ed.id, `All Hands ${label}`, name, kind, fs.statSync(file).size, sha, info.slides, info.hasPreview ? 1 : 0, info.hasThumb ? 1 : 0, info.text, by);
       audit(by, 'deck_import', `${id} ${name}`);
-      report.added.push(`${label}  ←  ${name}${info.hasPreview ? '' : '  (ingen förhandsvisning)'}`);
+      report.added.push(`${label}  ←  ${name}${info.hasPreview ? '' : '  (no preview)'}`);
     } catch (e) {
       await files.removeDeckFiles(id);
       report.failed.push(`${name} – ${e.message}`);
@@ -89,24 +89,24 @@ async function main() {
       const m = /^(\d{4})-(\d{1,2})$/.exec((ym || '').trim());
       let u; try { u = new URL((url || '').trim()); } catch { /* invalid */ }
       const okHost = u && u.protocol === 'https:' && config.recordingHosts.some((h) => u.hostname === h || u.hostname.endsWith(`.${h}`));
-      if (!m || !okHost) { report.failed.push(`Inspelning: ogiltig rad "${line.slice(0, 80)}"`); continue; }
-      if (db.prepare('SELECT 1 FROM recordings WHERE url = ?').get(u.toString())) { report.skipped.push(`Inspelning ${ym} (finns redan)`); continue; }
+      if (!m || !okHost) { report.failed.push(`Recording: invalid line "${line.slice(0, 80)}"`); continue; }
+      if (db.prepare('SELECT 1 FROM recordings WHERE url = ?').get(u.toString())) { report.skipped.push(`Recording ${ym} (already in archive)`); continue; }
       const label = `${MONTHS[+m[2] - 1]} ${m[1]}`;
       if (!dryRun) {
         const ed = getOrCreateEdition(+m[1], +m[2]);
-        const title = rest.join(',').trim() || `Inspelning – All Hands ${label}`;
+        const title = rest.join(',').trim() || `Recording – All Hands ${label}`;
         db.prepare('INSERT INTO recordings (id, edition_id, title, url, added_by) VALUES (?,?,?,?,?)')
           .run(crypto.randomBytes(12).toString('base64url'), ed.id, title, u.toString(), by);
       }
-      report.added.push(`${label}  ←  inspelning`);
+      report.added.push(`${label}  ←  recording`);
     }
   }
 
   if (tmpDir) await fsp.rm(tmpDir, { recursive: true, force: true });
-  console.log(`\n${dryRun ? 'TORRKÖRNING – inget sparades\n' : ''}Tillagda (${report.added.length}):`);
+  console.log(`\n${dryRun ? 'DRY RUN – nothing was saved\n' : ''}Added (${report.added.length}):`);
   report.added.forEach((x) => console.log(`  ✓ ${x}`));
-  if (report.skipped.length) { console.log(`\nHoppade över (${report.skipped.length}):`); report.skipped.forEach((x) => console.log(`  – ${x}`)); }
-  if (report.failed.length) { console.log(`\nKunde inte importeras (${report.failed.length}):`); report.failed.forEach((x) => console.log(`  ✗ ${x}`)); }
+  if (report.skipped.length) { console.log(`\nSkipped (${report.skipped.length}):`); report.skipped.forEach((x) => console.log(`  – ${x}`)); }
+  if (report.failed.length) { console.log(`\nCould not import (${report.failed.length}):`); report.failed.forEach((x) => console.log(`  ✗ ${x}`)); }
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

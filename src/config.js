@@ -34,7 +34,7 @@ const config = {
   admins: list(process.env.ADMIN_EMAILS, []),
 
   // Recordings must point at one of these hosts (or a subdomain of them).
-  recordingHosts: list(process.env.RECORDING_HOSTS, ['digitaltolk.sharepoint.com', 'digitaltolk-my.sharepoint.com']),
+  recordingHosts: list(process.env.RECORDING_HOSTS, ['dtolk.sharepoint.com', 'dtolk-my.sharepoint.com']),
 
   sessionHours: Number(process.env.SESSION_HOURS || 8),
   maxUploadMb: Number(process.env.MAX_UPLOAD_MB || 250),
