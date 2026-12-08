@@ -27,6 +27,7 @@ const recordingsCsv = opt('--recordings');
 const by = opt('--by', 'import');
 const source = args[0];
 
+process.env.AH_DB_DIRECT = '1'; // bulk import: use Neon's direct (unpooled) connection
 const config = require('../src/config');
 const { db, ready, audit, getOrCreateEdition } = require('../src/db');
 const files = require('../src/files');

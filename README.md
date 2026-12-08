@@ -52,7 +52,7 @@ The tables are created automatically on first start. With both set, the app serv
 
 **Recommended free setup** (check each provider's current free limits; at the time of writing they are well above what this archive needs):
 
-1. **Neon** (PostgreSQL): create a project in an EU region (e.g. Frankfurt), create a database `allhands`, and copy the connection string (it ends with `?sslmode=require`) into `DATABASE_URL`. Neon's free plan scales to zero when idle and wakes on the next request. Supabase also works, but free projects are paused after a week without activity.
+1. **Neon** (PostgreSQL): the project is linked with `neon init` (see `neon.ts`). Run `neon deploy` (or `neon env pull`) to write `DATABASE_URL` (pooled – used by the web app) and `DATABASE_URL_UNPOOLED` (direct – used for schema setup and the bulk import) to `.env.local`, which the app loads automatically and git ignores. On a server, set the same two variables as secrets instead. The CLI needs a Neon sign-in: `neon login` on a machine with a browser, or a `NEON_API_KEY` from the Neon console in headless environments. Neon's free plan scales to zero when idle and wakes on the next request.
 2. **Cloudflare R2** (files): create a bucket (EU jurisdiction), keep it **private** (no public access, no custom domain), and create an R2 API token with *Object Read & Write* for that bucket only. Set `S3_BUCKET`, `S3_ENDPOINT` (`https://<account-id>.eu.r2.cloudflarestorage.com` for EU buckets), `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Files are only ever streamed through the app after the permission check, never linked to directly.
 
 Then load the archive:

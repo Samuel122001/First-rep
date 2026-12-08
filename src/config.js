@@ -5,6 +5,12 @@ const bool = (v, d) => (v === undefined || v === '' ? d : /^(1|true|yes|on)$/i.t
 const list = (v, d) => (v ? v.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean) : d);
 
 const root = path.resolve(__dirname, '..');
+
+// Load connection strings written by `neon deploy` / `neon env pull` (.env.local), then .env.
+// Variables already set in the real environment always win; the files are never committed.
+for (const f of ['.env.local', '.env']) {
+  try { process.loadEnvFile(path.join(root, f)); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+}
 const isProd = process.env.NODE_ENV === 'production';
 
 const config = {
@@ -37,7 +43,10 @@ const config = {
   recordingHosts: list(process.env.RECORDING_HOSTS, ['dtolk.sharepoint.com', 'dtolk-my.sharepoint.com']),
 
   // Production database (PostgreSQL connection string, e.g. from Neon or Supabase). Empty = local SQLite file.
+  // Neon: DATABASE_URL is the pooled connection (used by the web app),
+  // DATABASE_URL_UNPOOLED the direct one (used for schema setup and bulk imports).
   databaseUrl: process.env.DATABASE_URL || '',
+  databaseUrlUnpooled: process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL || '',
 
   // Production file storage (any S3-compatible bucket, e.g. Cloudflare R2). Empty = local folder.
   s3: {

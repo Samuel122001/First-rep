@@ -80,23 +80,35 @@ const fixRow = (r) => {
   return r;
 };
 
-function makePg() {
+function makePg({ direct = false } = {}) {
   const { Pool, types } = require('pg');
   types.setTypeParser(20, (v) => Number(v)); // BIGINT → number
-  const url = new URL(config.databaseUrl);
-  const local = ['localhost', '127.0.0.1'].includes(url.hostname) || url.searchParams.get('sslmode') === 'disable';
-  const pool = new Pool({
-    connectionString: config.databaseUrl,
-    ssl: local ? false : { rejectUnauthorized: true },
-    max: 5,
-    idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 15000, // free tiers (e.g. Neon) may need a few seconds to wake up
-  });
-  pool.on('error', (e) => console.error('Postgres pool error:', e.message));
+  const sslFor = (cs) => {
+    const u = new URL(cs);
+    const local = ['localhost', '127.0.0.1'].includes(u.hostname) || u.searchParams.get('sslmode') === 'disable';
+    return local ? false : { rejectUnauthorized: true };
+  };
+  const newPool = (cs, max) => {
+    const p = new Pool({
+      connectionString: cs,
+      ssl: sslFor(cs),
+      max,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 15000, // Neon scales to zero; waking the compute can take a few seconds
+    });
+    p.on('error', (e) => console.error('Postgres pool error:', e.message));
+    return p;
+  };
+  // Web app → pooled URL; scripts (bulk import) → direct URL, as Neon recommends.
+  const pool = newPool(direct ? config.databaseUrlUnpooled : config.databaseUrl, direct ? 2 : 5);
   const toPg = (sql) => { let i = 0; return sql.replace(/\?/g, () => `$${++i}`); };
   return {
     dialect: 'pg',
-    async init() { await pool.query(schema('pg')); },
+    async init() {
+      // Schema changes always go over the direct (unpooled) connection.
+      const admin = newPool(config.databaseUrlUnpooled, 1);
+      try { await admin.query(schema('pg')); } finally { await admin.end(); }
+    },
     async all(sql, ...p) { return (await pool.query(toPg(sql), p)).rows.map(fixRow); },
     async get(sql, ...p) { return fixRow((await pool.query(toPg(sql), p)).rows[0]); },
     async run(sql, ...p) { const r = await pool.query(toPg(sql), p); return { changes: r.rowCount, rows: r.rows }; },
@@ -123,7 +135,7 @@ function makeSqlite() {
   };
 }
 
-const db = config.databaseUrl ? makePg() : makeSqlite();
+const db = config.databaseUrl ? makePg({ direct: process.env.AH_DB_DIRECT === '1' }) : makeSqlite();
 const ready = db.init();
 
 async function audit(actor, action, target = '', ip = '') {
