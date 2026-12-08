@@ -33,7 +33,15 @@ function makeLocal() {
 function makeS3() {
   const { S3Client, GetObjectCommand, DeleteObjectCommand, HeadObjectCommand } = require('@aws-sdk/client-s3');
   const { Upload } = require('@aws-sdk/lib-storage');
+  // Behind an outbound HTTPS proxy (NODE_USE_ENV_PROXY=1 + HTTPS_PROXY), route S3 traffic through it too.
+  let requestHandler;
+  if (process.env.NODE_USE_ENV_PROXY === '1' && (process.env.HTTPS_PROXY || process.env.https_proxy)) {
+    const https = require('node:https');
+    const { NodeHttpHandler } = require('@smithy/node-http-handler');
+    requestHandler = new NodeHttpHandler({ httpsAgent: new https.Agent({ proxyEnv: process.env, keepAlive: true }) });
+  }
   const s3 = new S3Client({
+    requestHandler,
     region: config.s3.region,
     endpoint: config.s3.endpoint || undefined,
     forcePathStyle: config.s3.forcePathStyle,

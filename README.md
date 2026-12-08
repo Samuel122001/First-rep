@@ -41,27 +41,32 @@ Keep that CSV out of git: this repository should not contain internal links.
 
 ## Database and file storage
 
-The app keeps two kinds of data, and each can live locally or in a free cloud service:
+Everything is stored in **Neon** (project "All hands DB", branch `production`, region eu-central-1 / Frankfurt):
 
-| Data | Local (development) | Production (free) |
+| Data | Neon (production) | Local fallback (development) |
 |---|---|---|
-| Metadata: months, decks, recording links, users, sessions, audit log | SQLite file in `DATA_DIR` | **PostgreSQL** via `DATABASE_URL` – e.g. [Neon](https://neon.tech) free plan |
-| Files: original decks, PDF previews, thumbnails | Folder in `DATA_DIR/files` | **S3-compatible bucket** via `S3_*` – e.g. [Cloudflare R2](https://developers.cloudflare.com/r2/) free tier |
+| Metadata: months, decks, recording links, users, sessions, audit log | **Neon Postgres** via `DATABASE_URL` / `DATABASE_URL_UNPOOLED` | SQLite file in `DATA_DIR` |
+| Files: original decks, PDF previews, thumbnails | **Neon Object Storage**, private bucket `decks` (declared in `neon.ts`), via the AWS-standard `AWS_*` variables | Folder in `DATA_DIR/files` |
 
-The tables are created automatically on first start. With both set, the app server itself keeps no data, so it can be restarted, redeployed or moved without losing anything.
+The tables are created automatically on first start. The app server itself keeps no data, so it can be restarted, redeployed or moved without losing anything.
 
-**Recommended free setup** (check each provider's current free limits; at the time of writing they are well above what this archive needs):
+**Getting the connection settings:** the project is linked with `neon init` (see `.neon` and `neon.ts`). `neon deploy` applies `neon.ts` (creates the `decks` bucket) and writes all variables to `.env.local`, which the app loads automatically and git ignores:
 
-1. **Neon** (PostgreSQL): the project is linked with `neon init` (see `neon.ts`). Run `neon deploy` (or `neon env pull`) to write `DATABASE_URL` (pooled – used by the web app) and `DATABASE_URL_UNPOOLED` (direct – used for schema setup and the bulk import) to `.env.local`, which the app loads automatically and git ignores. On a server, set the same two variables as secrets instead. The CLI needs a Neon sign-in: `neon login` on a machine with a browser, or a `NEON_API_KEY` from the Neon console in headless environments. Neon's free plan scales to zero when idle and wakes on the next request.
-2. **Cloudflare R2** (files): create a bucket (EU jurisdiction), keep it **private** (no public access, no custom domain), and create an R2 API token with *Object Read & Write* for that bucket only. Set `S3_BUCKET`, `S3_ENDPOINT` (`https://<account-id>.eu.r2.cloudflarestorage.com` for EU buckets), `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Files are only ever streamed through the app after the permission check, never linked to directly.
+- `DATABASE_URL` – pooled, used by the web app
+- `DATABASE_URL_UNPOOLED` – direct, used for schema setup and the bulk import
+- `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION` – the bucket
 
-Then load the archive:
+On a server, set the same variables as secrets instead. The Neon CLI needs a sign-in: `neon login` on a machine with a browser, or a `NEON_API_KEY` (Neon console → Account settings → API keys) in headless environments. Real environment variables always win over `.env.local`.
+
+The bucket is **private**: files are only ever streamed through the app after the permission check, never linked to directly. Any other S3-compatible storage (e.g. Cloudflare R2) can be used instead by setting `S3_BUCKET`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`.
+
+**Connection modes:** by default the app talks to Neon over the Postgres protocol (`pg`), which is right for a normal server. Where only HTTPS can get out (serverless/edge hosts, locked-down sandboxes), set `DB_TRANSPORT=http` to use Neon's serverless driver over HTTPS instead. Behind an outbound HTTPS proxy, also set `NODE_USE_ENV_PROXY=1` so database and storage traffic goes through it.
+
+Load the archive (safe to run again – anything already there is skipped):
 
 ```bash
 node scripts/import.js "/path/to/All Hands.zip" --recordings recordings.csv --by you@digitaltolk.com
 ```
-
-Run it with the same `DATABASE_URL` and `S3_*` variables as the server. The import can safely be run again: anything already in the archive is skipped.
 
 ## Deploying (production)
 
@@ -79,9 +84,9 @@ Set environment variables (see `.env.example`):
 | `ADMIN_EMAILS` | Comma-separated addresses that can edit and delete everything |
 | `ALLOW_GUEST` | `true` = show "Skip sign-in". Set to `false` once sign-in is in place |
 | `RECORDING_HOSTS` | Allowed link hosts. Default `dtolk.sharepoint.com,dtolk-my.sharepoint.com` |
-| `DATABASE_URL` | PostgreSQL connection string (see above) |
-| `S3_BUCKET`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Private file bucket (see above) |
-| `DATA_DIR` | Only used without `DATABASE_URL` / `S3_BUCKET`. Must then be on a disk that is backed up |
+| `DATABASE_URL`, `DATABASE_URL_UNPOOLED` | Neon Postgres (see above) |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION` | Neon Object Storage (see above) |
+| `DATA_DIR` | Only used without a database / bucket configured. Must then be on a disk that is backed up |
 
 Run it behind an HTTPS proxy (e.g. Azure App Service, nginx or Caddy).
 

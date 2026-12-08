@@ -88,9 +88,11 @@ function makePg({ direct = false } = {}) {
     const local = ['localhost', '127.0.0.1'].includes(u.hostname) || u.searchParams.get('sslmode') === 'disable';
     return local ? false : { rejectUnauthorized: true };
   };
+  // TLS is configured explicitly below (full certificate verification), so drop sslmode from the URL.
+  const stripSslMode = (cs) => { const u = new URL(cs); u.searchParams.delete('sslmode'); return u.toString(); };
   const newPool = (cs, max) => {
     const p = new Pool({
-      connectionString: cs,
+      connectionString: stripSslMode(cs),
       ssl: sslFor(cs),
       max,
       idleTimeoutMillis: 30000,
@@ -116,6 +118,29 @@ function makePg({ direct = false } = {}) {
   };
 }
 
+// Neon serverless driver over HTTPS (DB_TRANSPORT=http): for places where only HTTPS gets out,
+// such as serverless/edge hosts or locked-down sandboxes. Same queries, no persistent connection.
+function makeNeonHttp({ direct = false } = {}) {
+  const { neon, neonConfig } = require('@neondatabase/serverless');
+  // Send queries to the database endpoint's own host rather than a regional API host.
+  neonConfig.fetchEndpoint = (host) => `https://${host}/sql`;
+  const sql = neon(direct ? config.databaseUrlUnpooled : config.databaseUrl, { fullResults: true });
+  const toPg = (q) => { let i = 0; return q.replace(/\?/g, () => `$${++i}`); };
+  const q = (text, p) => sql.query(toPg(text), p.map((v) => (v === undefined ? null : v)));
+  return {
+    dialect: 'pg',
+    async init() {
+      // One statement per request over HTTP; schema setup uses the direct endpoint.
+      const admin = neon(config.databaseUrlUnpooled);
+      for (const stmt of schema('pg').split(';').map((s) => s.trim()).filter(Boolean)) await admin.query(stmt);
+    },
+    async all(text, ...p) { return (await q(text, p)).rows.map(fixRow); },
+    async get(text, ...p) { return fixRow((await q(text, p)).rows[0]); },
+    async run(text, ...p) { const r = await q(text, p); return { changes: r.rowCount, rows: r.rows }; },
+    async close() {},
+  };
+}
+
 function makeSqlite() {
   process.removeAllListeners('warning'); // hide the "SQLite is experimental" notice
   const { DatabaseSync } = require('node:sqlite');
@@ -135,7 +160,10 @@ function makeSqlite() {
   };
 }
 
-const db = config.databaseUrl ? makePg({ direct: process.env.AH_DB_DIRECT === '1' }) : makeSqlite();
+const direct = process.env.AH_DB_DIRECT === '1';
+const db = !config.databaseUrl ? makeSqlite()
+  : process.env.DB_TRANSPORT === 'http' ? makeNeonHttp({ direct })
+    : makePg({ direct });
 const ready = db.init();
 
 async function audit(actor, action, target = '', ip = '') {

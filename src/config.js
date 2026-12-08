@@ -49,14 +49,17 @@ const config = {
   databaseUrlUnpooled: process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL || '',
 
   // Production file storage (any S3-compatible bucket, e.g. Cloudflare R2). Empty = local folder.
+  // Neon Object Storage provides the AWS-standard AWS_* variables (via `neon deploy` / `neon env pull`)
+  // and the private bucket "decks" declared in neon.ts. S3_* overrides them for any other provider.
   s3: {
-    bucket: process.env.S3_BUCKET || '',
-    endpoint: process.env.S3_ENDPOINT || '',
-    region: process.env.S3_REGION || 'auto',
-    accessKeyId: process.env.S3_ACCESS_KEY_ID || '',
-    secretAccessKey: process.env.S3_SECRET_ACCESS_KEY || '',
-    prefix: process.env.S3_PREFIX || 'decks/',
-    forcePathStyle: bool(process.env.S3_FORCE_PATH_STYLE, false),
+    bucket: process.env.S3_BUCKET || (process.env.AWS_ENDPOINT_URL_S3 ? 'decks' : ''),
+    endpoint: process.env.S3_ENDPOINT || process.env.AWS_ENDPOINT_URL_S3 || '',
+    region: process.env.S3_REGION || process.env.AWS_REGION || 'auto',
+    accessKeyId: process.env.S3_ACCESS_KEY_ID || process.env.AWS_ACCESS_KEY_ID || '',
+    secretAccessKey: process.env.S3_SECRET_ACCESS_KEY || process.env.AWS_SECRET_ACCESS_KEY || '',
+    prefix: process.env.S3_PREFIX || '',
+    // Neon requires path-style addressing.
+    forcePathStyle: bool(process.env.S3_FORCE_PATH_STYLE, !!process.env.AWS_ENDPOINT_URL_S3 && !process.env.S3_ENDPOINT),
   },
 
   sessionHours: Number(process.env.SESSION_HOURS || 8),
