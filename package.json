@@ -1,0 +1,35 @@
+{
+  "name": "dt-all-hands-archive",
+  "version": "1.0.0",
+  "description": "DigitalTolk All Hands-arkiv",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "import": "node scripts/import.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Samuel122001/First-rep.git"
+  },
+  "license": "UNLICENSED",
+  "bugs": {
+    "url": "https://github.com/Samuel122001/First-rep/issues"
+  },
+  "homepage": "https://github.com/Samuel122001/First-rep#readme",
+  "dependencies": {
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
+    "multer": "^2.5.0",
+    "openid-client": "^5.7.1"
+  },
+  "devDependencies": {
+    "@fontsource/figtree": "^5.3.1",
+    "@fontsource/jost": "^5.3.1"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22.13"
+  }
+}

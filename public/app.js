@@ -1,0 +1,418 @@
+'use strict';
+(() => {
+  const MONTHS = ['Januari', 'Februari', 'Mars', 'April', 'Maj', 'Juni', 'Juli', 'Augusti', 'September', 'Oktober', 'November', 'December'];
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+
+  // Builds DOM nodes. Text is always set with textContent, never as HTML.
+  function h(tag, attrs = {}, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === false || v == null) continue;
+      if (k === 'class') el.className = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const k of kids.flat()) if (k != null && k !== false) el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+    return el;
+  }
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  function bubble(text, color = '#DE5D83', size = 84) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 40 40'); svg.setAttribute('width', size); svg.setAttribute('height', size);
+    svg.setAttribute('aria-hidden', 'true');
+    const p = document.createElementNS(SVG_NS, 'path');
+    p.setAttribute('d', 'M20 3C10.6 3 3 10.2 3 19c0 3.9 1.5 7.5 4 10.3L4.5 36.5l8.2-3.1c2.2 1 4.7 1.6 7.3 1.6 9.4 0 17-7.2 17-16S29.4 3 20 3z');
+    p.setAttribute('fill', color);
+    svg.append(p);
+    const wrap = h('span', { class: 'bubble' }, svg);
+    if (text) wrap.append(h('b', {}, text));
+    return wrap;
+  }
+
+  const state = { me: null, editions: [], year: 'all', type: 'all', q: '' };
+
+  // ---- API ------------------------------------------------------------------
+  async function api(path, opts = {}) {
+    const headers = { Accept: 'application/json', ...(opts.headers || {}) };
+    if (opts.method && opts.method !== 'GET' && state.me?.csrf) headers['X-CSRF-Token'] = state.me.csrf;
+    if (opts.json) { headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(opts.json); }
+    const res = await fetch(path, { credentials: 'same-origin', ...opts, headers });
+    let data = {};
+    try { data = await res.json(); } catch { /* empty */ }
+    if (!res.ok) { const e = new Error(data.error || `Fel (${res.status})`); e.status = res.status; e.data = data; throw e; }
+    return data;
+  }
+
+  function toast(msg) {
+    const t = $('#toast');
+    t.textContent = msg; t.hidden = false;
+    clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 3200);
+  }
+
+  const fmtSize = (b) => (b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} kB`);
+  const key = (e) => `${e.year}-${String(e.month).padStart(2, '0')}`;
+
+  // ---- Boot / gate ------------------------------------------------------------
+  async function boot() {
+    state.me = await api('/api/me');
+    const params = new URLSearchParams(location.search);
+    if (params.get('error')) {
+      showGateError(params.get('error') === 'domain'
+        ? `Du måste logga in med en adress på ${state.me.allowedDomains.join(' eller ')}.`
+        : 'Inloggningen misslyckades. Försök igen.');
+      history.replaceState(null, '', location.pathname + location.hash);
+    }
+    if (!state.me.user && !state.me.guest) return showGate();
+    await showApp();
+  }
+
+  function showGate() {
+    $('#app').hidden = true;
+    $('#gate').hidden = false;
+    const me = state.me;
+    $('#gate-sso').hidden = me.authMode !== 'entra';
+    $('#gate-dev').hidden = me.authMode !== 'dev';
+    $('#gate-domains').textContent = me.allowedDomains.map((d) => `@${d}`).join(' / ');
+    $('#gate-guest').hidden = !me.allowGuest;
+  }
+  function showGateError(msg) { const el = $('#gate-error'); el.textContent = msg; el.hidden = false; }
+
+  $('#gate-dev').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    try {
+      await api('/auth/dev-login', { method: 'POST', json: { email: $('#dev-email').value } });
+      location.reload();
+    } catch (e) { showGateError(e.message); }
+  });
+  $('#gate-guest').addEventListener('click', async () => {
+    try { await api('/auth/guest', { method: 'POST' }); location.reload(); } catch (e) { showGateError(e.message); }
+  });
+  $('#logout-btn').addEventListener('click', async () => { await api('/auth/logout', { method: 'POST' }).catch(() => {}); location.href = '/'; });
+  $('#login-btn').addEventListener('click', async () => {
+    if (state.me.authMode === 'entra') { location.href = '/auth/login'; return; }
+    await api('/auth/logout', { method: 'POST' }).catch(() => {});
+    location.reload();
+  });
+
+  async function showApp() {
+    $('#gate').hidden = true;
+    $('#app').hidden = false;
+    const { user, guest } = state.me;
+    const chip = $('#user-chip');
+    chip.replaceChildren();
+    if (user) chip.append(h('span', { class: 'avatar', title: user.email }, (user.name || user.email).slice(0, 1)), h('span', {}, user.name || user.email));
+    else if (guest) chip.append(h('span', { class: 'guest-tag' }, 'Gäst'));
+    $('#add-btn').hidden = !user || user.role === 'viewer';
+    $('#logout-btn').hidden = !user;
+    $('#login-btn').hidden = !guest;
+    await load();
+    route();
+  }
+
+  async function load() {
+    const { editions } = await api('/api/editions');
+    state.editions = editions;
+    render();
+  }
+
+  // ---- Rendering ------------------------------------------------------------
+  function matchesFilters(e) {
+    if (state.year !== 'all' && String(e.year) !== state.year) return false;
+    if (state.type === 'decks' && !e.decks.length) return false;
+    if (state.type === 'recordings' && !e.recordings.length) return false;
+    if (state.q) {
+      const q = state.q.toLowerCase();
+      const hay = [e.label, String(e.year), MONTHS[e.month - 1], ...e.decks.map((d) => d.title), ...e.recordings.map((r) => r.title)].join(' ').toLowerCase();
+      if (!hay.includes(q) && !state.searchEditionKeys?.has(key(e))) return false;
+    }
+    return true;
+  }
+
+  function thumbFor(e, cls) {
+    const d = e.decks.find((x) => x.has_thumb);
+    if (d) return h('img', { src: `/files/${d.id}/thumb`, alt: '', loading: 'lazy', class: cls || '' });
+    return bubble(String(e.month).padStart(2, '0'));
+  }
+
+  function card(e, isNewest) {
+    const tags = [];
+    tags.push(e.decks.length
+      ? h('span', { class: 'tag' }, '▤ ', e.decks.length > 1 ? `${e.decks.length} presentationer` : 'Presentation')
+      : h('span', { class: 'tag tag--missing' }, 'Ingen presentation'));
+    tags.push(e.recordings.length
+      ? h('span', { class: 'tag tag--rec' }, '▶ ', e.recordings.length > 1 ? `${e.recordings.length} inspelningar` : 'Inspelning')
+      : h('span', { class: 'tag tag--missing' }, 'Ingen inspelning'));
+    return h('button', { class: 'card', type: 'button', onclick: () => openMonth(key(e)), 'aria-label': `Öppna All Hands ${e.label}` },
+      h('div', { class: 'card-media' }, thumbFor(e), isNewest && h('span', { class: 'newest' }, 'Senaste')),
+      h('div', { class: 'card-body' },
+        h('div', { class: 'card-title' }, e.label),
+        h('div', { class: 'card-tags' }, tags)));
+  }
+
+  function renderHero() {
+    const hero = $('#hero');
+    const e = state.editions[0];
+    if (!e || state.q || state.year !== 'all' || state.type !== 'all') { hero.hidden = true; return; }
+    hero.hidden = false;
+    const actions = [];
+    if (e.decks[0]) actions.push(h('button', { class: 'btn btn--pink btn--lg', type: 'button', onclick: () => openMonth(key(e)) }, '▤  Se presentationen'));
+    if (e.recordings[0]) actions.push(h('a', { class: 'btn btn--outline btn--lg', href: e.recordings[0].url, target: '_blank', rel: 'noopener noreferrer' }, '▶  Se inspelningen'));
+    const media = thumbFor(e);
+    media.addEventListener('click', () => openMonth(key(e)));
+    hero.replaceChildren(
+      h('div', { class: 'hero-text' },
+        h('p', { class: 'eyebrow eyebrow--dark' }, h('span', { class: 'dot' }), 'Senaste All Hands'),
+        h('h1', {}, e.label),
+        h('p', { class: 'lead' }, `${state.editions.length} månader i arkivet. Klicka på en månad för att se presentation och inspelning.`),
+        h('div', { class: 'hero-actions' }, actions)),
+      h('div', { class: 'hero-media' }, media.tagName === 'IMG' ? media : h('div', { class: 'bubble-xl' }, media)));
+  }
+
+  function renderYears() {
+    const years = [...new Set(state.editions.map((e) => e.year))];
+    const box = $('#year-filter');
+    box.replaceChildren(
+      h('button', { class: `pill ${state.year === 'all' ? 'is-active' : ''}`, type: 'button', onclick: () => { state.year = 'all'; render(); } }, 'Alla år'),
+      ...years.map((y) => h('button', { class: `pill ${state.year === String(y) ? 'is-active' : ''}`, type: 'button', onclick: () => { state.year = String(y); render(); } }, String(y))));
+  }
+
+  function render() {
+    renderHero();
+    renderYears();
+    const list = state.editions.filter(matchesFilters);
+    const archive = $('#archive');
+    archive.replaceChildren();
+    const byYear = new Map();
+    for (const e of list) { if (!byYear.has(e.year)) byYear.set(e.year, []); byYear.get(e.year).push(e); }
+    const newest = state.editions[0] && key(state.editions[0]);
+    for (const [year, eds] of byYear) {
+      archive.append(h('section', { class: 'year' },
+        h('div', { class: 'year-head' }, h('h2', {}, String(year)), h('span', {}, `${eds.length} ${eds.length === 1 ? 'månad' : 'månader'}`)),
+        h('div', { class: 'grid' }, eds.map((e) => card(e, key(e) === newest)))));
+    }
+    const empty = $('#empty');
+    empty.hidden = list.length > 0;
+    if (!list.length) {
+      const nothing = !state.editions.length;
+      empty.replaceChildren(bubble('?', '#231F20'),
+        h('h3', {}, nothing ? 'Arkivet är tomt än så länge' : 'Inga träffar'),
+        h('p', {}, nothing
+          ? (state.me.user ? 'Klicka på ”Lägg till” för att ladda upp den första presentationen.' : 'Inget material har laddats upp ännu.')
+          : 'Prova ett annat sökord eller ta bort filtren.'));
+    }
+  }
+
+  $$('.toolbar [data-type]').forEach((b) => b.addEventListener('click', () => {
+    state.type = b.dataset.type;
+    $$('.toolbar [data-type]').forEach((x) => x.classList.toggle('is-active', x === b));
+    render();
+  }));
+
+  // ---- Search ---------------------------------------------------------------
+  let searchTimer;
+  $('#search').addEventListener('input', (ev) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => doSearch(ev.target.value.trim()), 220);
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName) && !$('#app').hidden) {
+      ev.preventDefault(); $('#search').focus();
+    }
+  });
+
+  function highlight(text, q) {
+    const frag = document.createDocumentFragment();
+    const lower = text.toLowerCase(), ql = q.toLowerCase();
+    let i = 0, j;
+    while (ql && (j = lower.indexOf(ql, i)) >= 0) {
+      frag.append(text.slice(i, j), h('mark', {}, text.slice(j, j + q.length)));
+      i = j + q.length;
+    }
+    frag.append(text.slice(i));
+    return frag;
+  }
+
+  async function doSearch(q) {
+    state.q = q;
+    state.searchEditionKeys = null;
+    const box = $('#search-results');
+    if (q.length < 2) { box.hidden = true; render(); return; }
+    try {
+      const { hits } = await api(`/api/search?q=${encodeURIComponent(q)}`);
+      if (state.q !== q) return;
+      state.searchEditionKeys = new Set(hits.map((x) => `${x.year}-${String(x.month).padStart(2, '0')}`));
+      box.hidden = !hits.length;
+      box.replaceChildren(h('h3', {}, `Hittades i presentationerna (${hits.length})`),
+        ...hits.map((x) => h('button', { class: 'hit', type: 'button', onclick: () => openMonth(`${x.year}-${String(x.month).padStart(2, '0')}`, x.deckId) },
+          h('span', { class: 'hit-month' }, `${MONTHS[x.month - 1]} ${x.year}`),
+          h('span', { class: 'hit-title' }, x.title),
+          x.snippet && h('span', { class: 'hit-snippet' }, highlight(x.snippet, q)))));
+    } catch { box.hidden = true; }
+    render();
+  }
+
+  // ---- Month dialog -----------------------------------------------------------
+  const monthDialog = $('#month-dialog');
+
+  function openMonth(k, deckId) {
+    if (location.hash !== `#/${k}`) history.pushState(null, '', `#/${k}`);
+    showMonth(k, deckId);
+  }
+
+  function showMonth(k, deckId) {
+    const e = state.editions.find((x) => key(x) === k);
+    if (!e) { toast('Den månaden finns inte i arkivet.'); return; }
+    $('#month-title').textContent = e.label;
+    const body = $('#month-body');
+    body.replaceChildren();
+
+    // Recordings first – they are what most people look for.
+    body.append(h('div', { class: 'section-title' }, h('span', { class: 'dot' }), 'Inspelning'));
+    if (!e.recordings.length) body.append(h('div', { class: 'none' }, 'Ingen inspelning har lagts till för den här månaden.'));
+    for (const r of e.recordings) {
+      body.append(h('div', { class: 'item' },
+        h('div', { class: 'item-main' }, h('span', { class: 'item-icon item-icon--rec', 'aria-hidden': 'true' }, '▶'),
+          h('div', { class: 'item-text' }, h('div', { class: 'item-title' }, r.title), h('div', { class: 'item-meta' }, 'Öppnas i SharePoint'))),
+        h('div', { class: 'item-actions' },
+          h('a', { class: 'btn btn--pink', href: r.url, target: '_blank', rel: 'noopener noreferrer' }, 'Se inspelningen ↗'),
+          r.canEdit && h('button', { class: 'btn btn--text danger', type: 'button', onclick: () => removeItem('recordings', r.id, r.title) }, 'Ta bort'))));
+    }
+
+    body.append(h('div', { class: 'section-title' }, h('span', { class: 'dot' }), e.decks.length > 1 ? 'Presentationer' : 'Presentation'));
+    if (!e.decks.length) body.append(h('div', { class: 'none' }, 'Ingen presentation har laddats upp för den här månaden.'));
+    const viewer = h('iframe', { class: 'viewer', title: 'Presentation', hidden: true });
+    const items = [];
+    const select = (d, el) => {
+      items.forEach((x) => x.classList.toggle('is-selected', x === el));
+      if (d.has_preview) { viewer.hidden = false; viewer.src = `/files/${d.id}/view#view=FitH`; } else viewer.hidden = true;
+    };
+    for (const d of e.decks) {
+      const el = h('div', { class: 'item' },
+        h('div', { class: 'item-main' }, h('span', { class: 'item-icon', 'aria-hidden': 'true' }, d.kind.toUpperCase()),
+          h('div', { class: 'item-text' }, h('div', { class: 'item-title' }, d.title),
+            h('div', { class: 'item-meta' }, [d.slide_count && `${d.slide_count} bilder`, fmtSize(d.size), d.original_name].filter(Boolean).join(' · ')))),
+        h('div', { class: 'item-actions' },
+          d.has_preview && e.decks.length > 1 && h('button', { class: 'btn btn--outline', type: 'button', onclick: () => select(d, el) }, 'Visa'),
+          d.has_preview && h('a', { class: 'btn btn--outline', href: `/files/${d.id}/view`, target: '_blank', rel: 'noopener' }, 'Helskärm ↗'),
+          h('a', { class: 'btn btn--ink', href: `/files/${d.id}/download` }, 'Ladda ner'),
+          d.canEdit && h('button', { class: 'btn btn--text', type: 'button', onclick: () => editDeck(d, e) }, 'Ändra'),
+          d.canEdit && h('button', { class: 'btn btn--text danger', type: 'button', onclick: () => removeItem('decks', d.id, d.title) }, 'Ta bort')));
+      items.push(el);
+      body.append(el);
+    }
+    body.append(viewer);
+    const first = e.decks.find((d) => d.id === deckId) || e.decks.find((d) => d.has_preview);
+    if (first) select(first, items[e.decks.indexOf(first)]);
+    if (!monthDialog.open) monthDialog.showModal();
+  }
+
+  monthDialog.addEventListener('close', () => {
+    const f = $('iframe', monthDialog); if (f) f.src = 'about:blank';
+    if (location.hash.length > 2) history.pushState(null, '', '#/');
+  });
+
+  function route() {
+    const m = /^#\/(\d{4}-\d{2})$/.exec(location.hash);
+    if (m) showMonth(m[1]); else if (monthDialog.open) monthDialog.close();
+  }
+  window.addEventListener('popstate', route);
+
+  async function removeItem(kind, id, title) {
+    if (!confirm(`Ta bort ”${title}” från arkivet?`)) return;
+    try {
+      await api(`/api/${kind}/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      toast('Borttaget.');
+      monthDialog.close();
+      await load();
+    } catch (e) { toast(e.message); }
+  }
+
+  function editDeck(d, e) {
+    const title = prompt('Titel på presentationen:', d.title);
+    if (title === null) return;
+    const ym = prompt('Vilken månad gäller den? (ÅÅÅÅ-MM)', key(e));
+    if (ym === null) return;
+    const m = /^(\d{4})-(\d{1,2})$/.exec(ym.trim());
+    if (!m) { toast('Ange månad som ÅÅÅÅ-MM, t.ex. 2026-11.'); return; }
+    api(`/api/decks/${encodeURIComponent(d.id)}`, { method: 'PATCH', json: { title, year: +m[1], month: +m[2] } })
+      .then(async () => { toast('Sparat.'); monthDialog.close(); await load(); })
+      .catch((err) => toast(err.message));
+  }
+
+  $$('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
+  $$('dialog').forEach((d) => d.addEventListener('click', (ev) => { if (ev.target === d) d.close(); }));
+
+  // ---- Add material -----------------------------------------------------------
+  const addDialog = $('#add-dialog');
+  function fillSelects() {
+    const now = new Date();
+    $$('.month-select').forEach((s) => {
+      const keepAuto = s.options[0] && s.options[0].value === '';
+      s.replaceChildren(...(keepAuto ? [h('option', { value: '' }, 'Hitta automatiskt i presentationen')] : []),
+        ...MONTHS.map((m, i) => h('option', { value: i + 1 }, m)));
+      if (!keepAuto) s.value = String(now.getMonth() + 1);
+    });
+    $$('.year-select').forEach((s) => {
+      s.replaceChildren(...Array.from({ length: now.getFullYear() - 2017 }, (_, i) => now.getFullYear() + 1 - i).map((y) => h('option', { value: y }, String(y))));
+      s.value = String(now.getFullYear());
+    });
+    $$('.max-mb').forEach((x) => { x.textContent = state.me.maxUploadMb; });
+  }
+  $('#add-btn').addEventListener('click', () => { fillSelects(); addDialog.showModal(); });
+  $$('.tab').forEach((t) => t.addEventListener('click', () => {
+    $$('.tab').forEach((x) => x.classList.toggle('is-active', x === t));
+    $$('[data-pane]').forEach((p) => { p.hidden = p.dataset.pane !== t.dataset.tab; });
+  }));
+
+  const drop = $('#drop'), fileInput = $('#deck-file');
+  ['dragenter', 'dragover'].forEach((n) => drop.addEventListener(n, () => drop.classList.add('is-over')));
+  ['dragleave', 'drop'].forEach((n) => drop.addEventListener(n, () => drop.classList.remove('is-over')));
+  fileInput.addEventListener('change', () => {
+    const f = fileInput.files[0];
+    $('#drop-label').textContent = f ? `${f.name} (${fmtSize(f.size)})` : 'Släpp en fil här eller klicka för att välja';
+  });
+
+  function setMsg(form, msg, ok) {
+    const el = $('.form-msg', form);
+    el.textContent = msg; el.className = `form-msg ${ok ? 'is-ok' : 'is-error'}`;
+  }
+
+  $('#deck-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const form = ev.currentTarget, btn = $('button[type=submit]', form);
+    const f = fileInput.files[0];
+    if (!f) return setMsg(form, 'Välj en fil först.');
+    if (f.size > state.me.maxUploadMb * 1024 * 1024) return setMsg(form, `Filen är större än ${state.me.maxUploadMb} MB.`);
+    const fd = new FormData();
+    const month = form.month.value;
+    if (month) { fd.append('month', month); fd.append('year', form.year.value); }
+    fd.append('title', form.title.value);
+    fd.append('file', f);
+    btn.disabled = true; setMsg(form, 'Laddar upp och förbereder förhandsvisning… (kan ta en minut för PowerPoint)', true);
+    try {
+      const r = await api('/api/decks', { method: 'POST', body: fd });
+      setMsg(form, `Sparad under ${MONTHS[r.month - 1]} ${r.year}${r.detected ? ' (månaden hittades automatiskt)' : ''}.`, true);
+      form.reset(); fileInput.dispatchEvent(new Event('change')); fillSelects();
+      await load();
+    } catch (e) {
+      setMsg(form, e.message);
+      if (e.data?.needMonth) form.month.focus();
+    } finally { btn.disabled = false; }
+  });
+
+  $('#rec-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const form = ev.currentTarget, btn = $('button[type=submit]', form);
+    btn.disabled = true;
+    try {
+      await api('/api/recordings', { method: 'POST', json: { url: form.url.value, year: +form.year.value, month: +form.month.value, title: form.title.value } });
+      setMsg(form, `Länken sparades under ${MONTHS[form.month.value - 1]} ${form.year.value}.`, true);
+      form.url.value = ''; form.title.value = '';
+      await load();
+    } catch (e) { setMsg(form, e.message); } finally { btn.disabled = false; }
+  });
+
+  boot().catch((e) => { document.body.textContent = `Kunde inte ladda arkivet: ${e.message}`; });
+})();
